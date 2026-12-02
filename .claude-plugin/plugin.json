@@ -2,12 +2,27 @@
   "name": "devstory",
   "version": "0.1.0",
   "description": "Plans every multi-step task as system-design tickets on a live board, then turns those tickets into a step-by-step build story you can learn from.",
-  "keywords": ["planning", "tickets", "learning", "system-design", "kanban"],
+  "author": {
+    "name": "Sudhanshu5669",
+    "url": "https://github.com/Sudhanshu5669"
+  },
+  "homepage": "https://github.com/Sudhanshu5669/dev-story",
+  "repository": "https://github.com/Sudhanshu5669/dev-story",
+  "keywords": [
+    "planning",
+    "tickets",
+    "learning",
+    "system-design",
+    "kanban"
+  ],
   "license": "MIT",
   "mcpServers": {
     "devstory": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/devstory.js", "mcp"]
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/bin/devstory.js",
+        "mcp"
+      ]
     }
   }
 }

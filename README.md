@@ -127,3 +127,7 @@ test/             node --test suites
 ```
 
 Run the tests with `npm test`.
+
+## License
+
+MIT © [Sudhanshu5669](https://github.com/Sudhanshu5669). See [LICENSE](LICENSE).

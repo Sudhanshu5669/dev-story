@@ -15,6 +15,20 @@
     "demo": "node bin/devstory.js demo",
     "demo:live": "node bin/devstory.js demo --live"
   },
-  "keywords": ["mcp", "claude-code", "agents", "planning", "learning", "kanban"],
+  "keywords": [
+    "mcp",
+    "claude-code",
+    "agents",
+    "planning",
+    "learning",
+    "kanban"
+  ],
+  "author": "Sudhanshu5669 (https://github.com/Sudhanshu5669)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sudhanshu5669/dev-story.git"
+  },
+  "homepage": "https://github.com/Sudhanshu5669/dev-story#readme",
+  "bugs": "https://github.com/Sudhanshu5669/dev-story/issues",
   "license": "MIT"
 }
