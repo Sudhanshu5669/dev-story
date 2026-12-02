@@ -1,0 +1,13 @@
+{
+  "name": "devstory",
+  "version": "0.1.0",
+  "description": "Plans every multi-step task as system-design tickets on a live board, then turns those tickets into a step-by-step build story you can learn from.",
+  "keywords": ["planning", "tickets", "learning", "system-design", "kanban"],
+  "license": "MIT",
+  "mcpServers": {
+    "devstory": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/devstory.js", "mcp"]
+    }
+  }
+}

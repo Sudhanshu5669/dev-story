@@ -1,0 +1,12 @@
+{
+  "name": "devstory-local",
+  "owner": { "name": "devstory" },
+  "description": "Local marketplace for the devstory plugin",
+  "plugins": [
+    {
+      "name": "devstory",
+      "source": "./",
+      "description": "Plans every multi-step task as system-design tickets on a live board, then turns those tickets into a step-by-step build story you can learn from."
+    }
+  ]
+}

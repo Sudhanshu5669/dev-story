@@ -1,0 +1,20 @@
+{
+  "name": "devstory",
+  "version": "0.1.0",
+  "description": "A planning and learning layer for coding agents: work becomes tickets on a live board, and the tickets become the story of how the project was built.",
+  "type": "module",
+  "bin": {
+    "devstory": "bin/devstory.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "test": "node --test",
+    "ui": "node bin/devstory.js ui",
+    "demo": "node bin/devstory.js demo",
+    "demo:live": "node bin/devstory.js demo --live"
+  },
+  "keywords": ["mcp", "claude-code", "agents", "planning", "learning", "kanban"],
+  "license": "MIT"
+}

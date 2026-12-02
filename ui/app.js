@@ -1,0 +1,327 @@
+// devstory UI: routing, live data (SSE), replay, and view dispatch.
+// The browser folds the same event log with the same reducer as the server,
+// so replaying history is just folding fewer events.
+
+import { reduce, progress, activeTicket } from '/shared/reducer.js';
+import { esc, clock, ICON } from './lib.js';
+import { renderBoard } from './views/board.js';
+import { renderStory } from './views/story.js';
+import { renderMap } from './views/map.js';
+import { renderActivity } from './views/activity.js';
+import { renderCard } from './views/card.js';
+import { renderHome } from './views/home.js';
+
+const VIEWS = ['board', 'story', 'map', 'activity'];
+const VIEW_LABEL = { board: 'Board', story: 'Story', map: 'Map', activity: 'Activity' };
+
+export const app = {
+  route: { projectId: undefined, view: '' },
+  projects: [],
+  events: [],
+  missing: false,
+  replay: false, // replay bar open
+  cursor: null, // null = live; otherwise number of events folded
+  playing: null,
+  conn: 'connecting',
+  selected: null,
+  planFilter: 'all',
+  practice: false,
+  revealed: new Set(),
+  hints: new Map(),
+  changed: new Map(), // ticketId -> when it last changed (brief highlight)
+  _state: null,
+  _key: '',
+};
+
+export function state() {
+  const n = app.cursor ?? app.events.length;
+  const key = `${app.route.projectId}:${app.events.length}:${n}`;
+  if (key !== app._key) {
+    app._state = reduce(app.events, n);
+    app._key = key;
+  }
+  return app._state;
+}
+
+const $ = (sel) => document.querySelector(sel);
+const els = { top: $('#top'), main: $('#main'), replay: $('#replay'), overlay: $('#overlay') };
+
+// ---------- routing ----------
+
+function parseRoute() {
+  const m = location.pathname.match(/^\/p\/([a-f0-9]{10})(?:\/(\w+))?/);
+  if (!m) return { projectId: null, view: 'home' };
+  const view = m[2] === 'timeline' ? 'activity' : m[2];
+  return { projectId: m[1], view: VIEWS.includes(view) ? view : 'board' };
+}
+
+export function navigate(path) {
+  if (path === location.pathname) return;
+  history.pushState(null, '', path);
+  onRoute();
+}
+
+async function onRoute() {
+  const r = parseRoute();
+  const projectChanged = r.projectId !== app.route.projectId;
+  const viewChanged = r.view !== app.route.view;
+  app.route = r;
+  if (projectChanged) await openProject(r.projectId);
+  render();
+  if (viewChanged) window.scrollTo(0, 0);
+}
+
+// ---------- data ----------
+
+let source = null;
+
+async function loadProjects() {
+  try {
+    app.projects = await (await fetch('/api/projects')).json();
+  } catch {
+    app.projects = [];
+  }
+}
+
+async function openProject(id) {
+  source?.close();
+  source = null;
+  stopPlaying();
+  Object.assign(app, { events: [], cursor: null, replay: false, selected: null, planFilter: 'all', missing: false, _key: '' });
+  app.revealed.clear();
+  app.hints.clear();
+  if (!id) return loadProjects();
+  loadProjects().then(renderTop);
+  const res = await fetch(`/api/projects/${id}/events`).catch(() => null);
+  if (!res || !res.ok) {
+    app.missing = true;
+    return;
+  }
+  app.events = (await res.json()).events;
+  connect(id);
+}
+
+function connect(id) {
+  source = new EventSource(`/api/projects/${id}/stream?from=${app.events.length}`);
+  source.onopen = () => setConn('live');
+  source.onerror = () => setConn('offline');
+  source.addEventListener('append', (e) => {
+    if (app.route.projectId !== id) return;
+    const { from, events } = JSON.parse(e.data);
+    if (from > app.events.length) return openProject(id).then(render); // missed something: reload
+    const fresh = events.slice(app.events.length - from); // a reconnect may resend what we have
+    if (!fresh.length) return;
+    app.events.push(...fresh);
+    markChanged(fresh);
+    if (app.cursor === null) render();
+    else renderReplay();
+  });
+  source.addEventListener('reset', () => openProject(id).then(render));
+}
+
+function setConn(c) {
+  if (app.conn === c) return;
+  app.conn = c;
+  renderTop();
+}
+
+function markChanged(events) {
+  const s = state();
+  for (const ev of events) {
+    const id = ev.ticketId || ev.ticket?.id || (ev.type === 'file.touched' ? activeTicket(s)?.id : null);
+    if (id) app.changed.set(id, Date.now());
+  }
+  setTimeout(() => {
+    for (const [id, t] of app.changed) if (Date.now() - t > 1800) app.changed.delete(id);
+  }, 2000);
+}
+
+// ---------- actions ----------
+
+export const actions = {
+  open(id) {
+    app.selected = id;
+    renderModal();
+    els.overlay.querySelector('.modal-close')?.focus();
+  },
+  close() {
+    app.selected = null;
+    renderModal();
+  },
+  jump(i) {
+    stopPlaying();
+    app.replay = true;
+    app.cursor = Math.min(i + 1, app.events.length);
+    navigate(`/p/${app.route.projectId}`);
+    render();
+  },
+  rerender: () => render(),
+};
+
+const ctx = () => ({ s: state(), app, actions, live: app.cursor === null });
+
+document.addEventListener('click', (e) => {
+  const nav = e.target.closest('a[data-nav]');
+  if (nav && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+    e.preventDefault();
+    els.top.querySelector('details[open]')?.removeAttribute('open');
+    return navigate(nav.getAttribute('href'));
+  }
+  const open = e.target.closest('[data-open]');
+  if (open) return actions.open(open.dataset.open);
+  const jump = e.target.closest('[data-jump]');
+  if (jump) return actions.jump(Number(jump.dataset.jump));
+  const plan = e.target.closest('[data-plan]');
+  if (plan) {
+    app.planFilter = plan.dataset.plan;
+    return renderMain();
+  }
+  const rp = e.target.closest('[data-replay]');
+  if (rp) return replay(rp.dataset.replay);
+  if (e.target.closest('.modal-close') || e.target === els.overlay) return actions.close();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && app.selected) actions.close();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open][tabindex]')) {
+    e.preventDefault();
+    actions.open(e.target.dataset.open);
+  }
+});
+
+// ---------- replay ----------
+
+function replay(cmd) {
+  if (cmd === 'open') {
+    app.replay = true;
+    return replay('play');
+  }
+  if (cmd === 'exit') {
+    stopPlaying();
+    app.replay = false;
+    app.cursor = null;
+  } else if (cmd === 'start') {
+    stopPlaying();
+    app.cursor = Math.min(2, app.events.length);
+  } else if (cmd === 'play') {
+    if (app.playing) {
+      stopPlaying();
+      return renderReplay();
+    }
+    if (app.cursor === null || app.cursor >= app.events.length) app.cursor = Math.min(2, app.events.length);
+    app.playing = setInterval(() => {
+      app.cursor = (app.cursor ?? 0) + 1;
+      if (app.cursor >= app.events.length) {
+        app.cursor = app.events.length;
+        stopPlaying();
+      }
+      render();
+    }, 260);
+  }
+  render();
+}
+
+function stopPlaying() {
+  if (app.playing) clearInterval(app.playing);
+  app.playing = null;
+}
+
+els.replay.addEventListener('input', (e) => {
+  if (!e.target.matches('input[type=range]')) return;
+  stopPlaying();
+  app.cursor = Number(e.target.value);
+  renderTop();
+  renderMain();
+  renderReplayLabel();
+  if (app.selected) renderModal();
+});
+
+// ---------- rendering ----------
+
+function render() {
+  renderTop();
+  renderMain();
+  renderReplay();
+  if (app.selected) renderModal();
+}
+
+function renderTop() {
+  const { projectId, view } = app.route;
+  const s = projectId && !app.missing ? state() : null;
+  const p = s ? progress(s) : null;
+  const name = s?.project?.name || app.projects.find((x) => x.id === projectId)?.name || '';
+  const others = app.projects.filter((x) => x.id !== projectId);
+  document.title = name ? `${name} · devstory` : 'devstory';
+  els.top.innerHTML = `
+    <a class="logo" href="/" data-nav><span class="logo-mark" aria-hidden="true"><i></i><i></i></span>devstory</a>
+    ${projectId ? `
+      <details class="switch">
+        <summary>${esc(name || 'Unknown project')}</summary>
+        <div class="menu">
+          ${others.map((o) => `<a href="/p/${o.id}" data-nav><b>${esc(o.name)}</b><span>${esc(o.goal || o.root)}</span></a>`).join('')}
+          <a href="/" data-nav class="menu-all">All boards</a>
+        </div>
+      </details>
+      <nav class="tabs" aria-label="Views">
+        ${VIEWS.map((v) => `<a href="/p/${projectId}${v === 'board' ? '' : `/${v}`}" data-nav ${v === view ? 'aria-current="page"' : ''}>${VIEW_LABEL[v]}</a>`).join('')}
+      </nav>
+      <div class="top-right">
+        ${p && p.total ? `<span class="done-count" title="Tickets done">${p.done} of ${p.total - p.cancelled} done<span class="mini-bar"><b style="width:${p.pct}%"></b></span></span>` : ''}
+        ${app.events.length > 2 && !app.replay ? `<button class="top-btn" data-replay="open">${ICON.replay}Replay</button>` : ''}
+        <span class="status ${app.cursor !== null ? 'paused' : app.conn}">${app.cursor !== null ? 'Replaying' : app.conn === 'live' ? 'Live' : app.conn === 'offline' ? 'Offline' : 'Connecting'}</span>
+      </div>` : ''}`;
+}
+
+function renderMain() {
+  const { projectId, view } = app.route;
+  document.body.dataset.view = projectId ? view : 'home';
+  if (!projectId) return renderHome(els.main, { app });
+  if (app.missing) {
+    els.main.innerHTML = `
+      <div class="empty">
+        <h1>Board not found</h1>
+        <p>The hub only knows projects that a devstory session has registered. Open a coding session in the project, or run <code>devstory ui</code> inside it.</p>
+        <p><a href="/" data-nav>See all boards</a></p>
+      </div>`;
+    return;
+  }
+  const c = ctx();
+  if (view === 'story') renderStory(els.main, c);
+  else if (view === 'map') renderMap(els.main, c);
+  else if (view === 'activity') renderActivity(els.main, c);
+  else renderBoard(els.main, c);
+}
+
+function renderModal() {
+  const open = Boolean(app.selected);
+  document.body.classList.toggle('modal-open', open);
+  els.overlay.hidden = !open;
+  if (open) renderCard(els.overlay, ctx());
+  else els.overlay.innerHTML = '';
+}
+
+function renderReplay() {
+  els.replay.hidden = !app.replay || !app.route.projectId;
+  document.body.classList.toggle('replaying', !els.replay.hidden);
+  if (els.replay.hidden) return;
+  const total = app.events.length;
+  els.replay.innerHTML = `
+    <button class="icon-btn" data-replay="start" aria-label="Back to the start" title="Back to the start">${ICON.rewind}</button>
+    <button class="icon-btn" data-replay="play" aria-label="${app.playing ? 'Pause' : 'Play'}" title="${app.playing ? 'Pause' : 'Play'}">${app.playing ? ICON.pause : ICON.play}</button>
+    <input type="range" min="2" max="${total}" value="${app.cursor ?? total}" aria-label="Point in the build">
+    <span class="replay-when"></span>
+    <button class="btn-sub" data-replay="exit">Back to live</button>`;
+  renderReplayLabel();
+}
+
+function renderReplayLabel() {
+  const el = els.replay.querySelector('.replay-when');
+  if (!el) return;
+  const n = app.cursor ?? app.events.length;
+  el.textContent = `${clock(app.events[n - 1]?.ts)} · ${n}/${app.events.length}`;
+  const range = els.replay.querySelector('input[type=range]');
+  if (range && document.activeElement !== range) range.value = String(n);
+}
+
+window.addEventListener('popstate', onRoute);
+onRoute();

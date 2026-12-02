@@ -1,0 +1,88 @@
+// Card modal: everything about one ticket, Trello card-back style.
+
+import { columnOf, dependentsMap, fileStats } from '/shared/reducer.js';
+import { esc, inline, paras, clock, diff, span, label, ICON, LIST_LABEL, NOTE_LABEL } from '../lib.js';
+
+const HISTORY = { created: 'Created', started: 'Started', updated: 'Edited', done: 'Completed', amended: 'Record updated', blocked: 'Blocked', cancelled: 'Cancelled', todo: 'Reopened' };
+
+export function renderCard(el, { s, app }) {
+  const t = s.tickets[app.selected];
+  if (!t) {
+    el.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Ticket">
+      <button class="modal-close" aria-label="Close">${ICON.close}</button>
+      <p class="muted">This ticket doesn’t exist yet at this point in the replay.</p></div>`;
+    return;
+  }
+  const col = columnOf(s, t);
+  const c = t.completion || {};
+  const f = fileStats(t.files);
+  const unlocks = dependentsMap(s).get(t.id) || [];
+  const done = t.status === 'done';
+  const total = t.acceptance.length;
+  const seen = new Set();
+  const concepts = [...(c.concepts || []).map((k) => k.name), ...t.concepts].filter((k) => !seen.has(k.toLowerCase()) && seen.add(k.toLowerCase()));
+
+  el.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+      <button class="modal-close" aria-label="Close">${ICON.close}</button>
+      <header class="m-head">
+        <div class="labels">${label(t.type)}</div>
+        <h2 id="m-title">${esc(t.title)}</h2>
+        <p class="m-sub">in list <b>${t.status === 'cancelled' ? 'Cancelled' : LIST_LABEL[col]}</b> · ${t.id}${t.module ? ` · ${esc(t.module)}` : ''}</p>
+      </header>
+
+      <div class="m-grid">
+        <div class="m-main">
+          ${t.status === 'blocked' && t.statusReason ? `<div class="alert red"><b>Blocked:</b> ${inline(t.statusReason)}</div>` : ''}
+          ${t.reason ? `<div class="alert blue"><b>Added during the build:</b> ${inline(t.reason)}</div>` : ''}
+
+          ${t.description ? `<section><h3>Description</h3>${paras(t.description)}</section>` : ''}
+
+          ${total ? `
+            <section>
+              <h3>Done when</h3>
+              <div class="progress"><span>${done ? 100 : 0}%</span><div class="bar"><b style="width:${done ? 100 : 0}%"></b></div></div>
+              <ul class="checklist">${t.acceptance.map((a) => `<li class="${done ? 'on' : ''}"><span class="cbox">${done ? ICON.check : ''}</span>${inline(a)}</li>`).join('')}</ul>
+            </section>` : ''}
+
+          ${c.summary || c.narrative ? `<section><h3>What was built</h3>${c.summary ? `<p><b>${inline(c.summary)}</b></p>` : ''}${paras(c.narrative)}</section>` : t.approach ? `<section><h3>Plan</h3><p>${inline(t.approach)}</p></section>` : ''}
+
+          ${t.notes.length ? `
+            <section>
+              <h3>Notes</h3>
+              ${t.notes.map((n) => `
+                <div class="note n-${n.kind}">
+                  <span class="note-kind">${NOTE_LABEL[n.kind] || 'Note'}</span><span class="note-time">${clock(n.ts)}</span>
+                  <p>${inline(n.text)}</p>
+                  ${n.alternatives?.length ? `<p class="muted small">Ruled out: ${n.alternatives.map(inline).join('; ')}</p>` : ''}
+                </div>`).join('')}
+            </section>` : ''}
+
+          <section>
+            <h3>Activity</h3>
+            <ol class="history">${t.history.map((h) => `<li><time>${clock(h.ts)}</time><span>${HISTORY[h.kind] || h.kind}${h.text ? ` — ${inline(h.text)}` : ''}</span></li>`).join('')}</ol>
+            ${t.startedAt && t.completedAt ? `<p class="muted small">Took ${span(t.startedAt, t.completedAt)} from start to finish.</p>` : ''}
+          </section>
+        </div>
+
+        <aside class="m-side">
+          ${t.dependsOn.length ? `<h4>Needs</h4>${mini(s, t.dependsOn)}` : ''}
+          ${unlocks.length ? `<h4>Unlocks</h4>${mini(s, unlocks)}` : ''}
+          ${f.count ? `<h4>Files ${diff(f.added, f.removed)}</h4><ul class="files">${Object.values(t.files).map((x) => `<li title="${esc(x.path)}"><span>${esc(x.path.split('/').pop())}</span>${diff(x.added, x.removed)}</li>`).join('')}</ul>` : ''}
+          ${concepts.length ? `<h4>Concepts</h4><div class="tags">${concepts.map((k) => `<span>${esc(k)}</span>`).join('')}</div>` : ''}
+          ${c.verify ? `<h4>How to check it</h4><p class="small">${inline(c.verify)}</p>` : ''}
+          <h4>Details</h4>
+          <dl class="facts"><dt>Size</dt><dd>${t.estimate}</dd>${t.planId ? `<dt>Plan</dt><dd>${t.planId}</dd>` : ''}${t.reopened ? `<dt>Reopened</dt><dd>${t.reopened}×</dd>` : ''}</dl>
+        </aside>
+      </div>
+    </div>`;
+}
+
+function mini(s, ids) {
+  return `<ul class="mini">${ids.map((id) => {
+    const x = s.tickets[id];
+    if (!x) return '';
+    const col = columnOf(s, x);
+    return `<li><button data-open="${x.id}"><i class="st st-${col}" title="${LIST_LABEL[col]}"></i>${esc(x.title)}</button></li>`;
+  }).join('')}</ul>`;
+}
