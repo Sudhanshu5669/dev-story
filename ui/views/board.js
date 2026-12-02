@@ -26,7 +26,7 @@ export function renderBoard(el, { s, app }) {
   const plan = filter !== 'all' ? s.plans[filter] : s.plans[s.planOrder[s.planOrder.length - 1]];
   const html = `
     <div class="board-bar">
-      <h1>${esc(plan?.goal || s.project?.name || '')}</h1>
+      <h1 title="${esc(plan?.goal || '')}">${esc(plan?.goal || s.project?.name || '')}</h1>
       ${s.planOrder.length > 1 ? `
         <div class="plan-pills" role="group" aria-label="Show plan">
           <button class="pill ${filter === 'all' ? 'on' : ''}" data-plan="all">All</button>
@@ -57,8 +57,8 @@ function card(s, t, col, app) {
   const waitingOn = t.dependsOn.filter((d) => s.tickets[d] && !CLOSED.has(s.tickets[d].status));
   const badges = [
     col === 'in_progress' ? '<span class="badge working"><i class="dot"></i>Working</span>' : '',
-    col === 'blocked' ? '<span class="badge blocked">Blocked</span>' : '',
-    col === 'backlog' && waitingOn.length ? `<span class="badge" title="Waiting for ${waitingOn.join(', ')}">${ICON.link}${waitingOn.length}</span>` : '',
+    col === 'blocked' ? `<span class="badge blocked">${ICON.alert}Blocked</span>` : '',
+    col === 'backlog' && waitingOn.length ? `<span class="badge" title="Waiting for ${waitingOn.join(', ')}">${ICON.wait}${waitingOn.length}</span>` : '',
     total ? `<span class="badge ${checked === total ? 'complete' : ''}" title="Acceptance criteria">${ICON.check}${checked}/${total}</span>` : '',
     f.count ? `<span class="badge" title="${f.count} files changed">${ICON.file}${f.count}</span>` : '',
     t.notes.length ? `<span class="badge" title="${t.notes.length} notes">${ICON.note}${t.notes.length}</span>` : '',

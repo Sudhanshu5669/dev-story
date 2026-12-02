@@ -42,7 +42,7 @@ export function renderCard(el, { s, app }) {
             <section>
               <h3>Done when</h3>
               <div class="progress"><span>${done ? 100 : 0}%</span><div class="bar"><b style="width:${done ? 100 : 0}%"></b></div></div>
-              <ul class="checklist">${t.acceptance.map((a) => `<li class="${done ? 'on' : ''}"><span class="cbox">${done ? ICON.check : ''}</span>${inline(a)}</li>`).join('')}</ul>
+              <ul class="checklist">${t.acceptance.map((a) => `<li class="${done ? 'on' : ''}"><span class="cbox">${done ? ICON.tick : ''}</span>${inline(a)}</li>`).join('')}</ul>
             </section>` : ''}
 
           ${c.summary || c.narrative ? `<section><h3>What was built</h3>${c.summary ? `<p><b>${inline(c.summary)}</b></p>` : ''}${paras(c.narrative)}</section>` : t.approach ? `<section><h3>Plan</h3><p>${inline(t.approach)}</p></section>` : ''}

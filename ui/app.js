@@ -253,10 +253,10 @@ function renderTop() {
   const others = app.projects.filter((x) => x.id !== projectId);
   document.title = name ? `${name} · devstory` : 'devstory';
   els.top.innerHTML = `
-    <a class="logo" href="/" data-nav><span class="logo-mark" aria-hidden="true"><i></i><i></i></span>devstory</a>
+    <a class="logo" href="/" data-nav>${ICON.logo}<span>devstory</span></a>
     ${projectId ? `
       <details class="switch">
-        <summary>${esc(name || 'Unknown project')}</summary>
+        <summary><span>${esc(name || 'Unknown project')}</span>${ICON.chevron}</summary>
         <div class="menu">
           ${others.map((o) => `<a href="/p/${o.id}" data-nav><b>${esc(o.name)}</b><span>${esc(o.goal || o.root)}</span></a>`).join('')}
           <a href="/" data-nav class="menu-all">All boards</a>

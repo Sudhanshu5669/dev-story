@@ -6,7 +6,7 @@ import { buildOrder, columnOf } from '/shared/reducer.js';
 import { esc, label, LIST_LABEL } from '../lib.js';
 import { state } from '../app.js';
 
-const W = 220, H = 76, GX = 64, GY = 12, PAD = 20;
+const W = 216, H = 80, GX = 88, GY = 14, PAD = 24;
 const bound = new WeakSet();
 
 export function renderMap(el, { s, app }) {
@@ -38,21 +38,54 @@ export function renderMap(el, { s, app }) {
   const width = PAD * 2 + cols.length * W + (cols.length - 1) * GX;
   const height = PAD * 2 + Math.max(...cols.map((c) => c.length)) * (H + GY) - GY;
 
-  const edges = [];
+  // Draw only direct links: if A needs B and B already needs C, the A→C line adds nothing but clutter.
+  const anc = new Map();
   for (const id of ids) {
-    const b = xy(id);
+    const a = new Set();
     for (const d of depsOf(id)) {
-      const a = xy(d);
-      const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x - 4, y2 = b.y + H / 2;
-      const bend = Math.max(GX * 0.55, (x2 - x1) * 0.4);
-      edges.push(`<path data-from="${d}" data-to="${id}" class="edge${s.tickets[d].status === 'done' ? ' met' : ''}" d="M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}"/>`);
+      a.add(d);
+      for (const x of anc.get(d) || []) a.add(x);
     }
+    anc.set(id, a);
   }
+  const links = [];
+  for (const id of ids) {
+    const ds = depsOf(id);
+    for (const d of ds) if (!ds.some((e) => e !== d && anc.get(e)?.has(d))) links.push([d, id]);
+  }
+
+  // Spread each node's connection points along its edge so lines don't pile onto one spot.
+  const port = (list, key) => {
+    const at = new Map();
+    const groups = new Map();
+    for (const link of list) {
+      const id = key(link);
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(link);
+    }
+    for (const group of groups.values()) {
+      const intervals = group.length - 1;
+      const spacing = Math.min(10, (H - 24) / Math.max(1, intervals));
+      group.forEach((link, i) => at.set(link, (i - intervals / 2) * spacing));
+    }
+    return at;
+  };
+  const byRow = (pick) => (a, b) => row.get(pick(a)) - row.get(pick(b));
+  const outAt = port([...links].sort(byRow((l) => l[1])), (l) => l[0]);
+  const inAt = port([...links].sort(byRow((l) => l[0])), (l) => l[1]);
+
+  const edges = links.map((l) => {
+    const [d, id] = l;
+    const a = xy(d), b = xy(id);
+    const x1 = a.x + W, y1 = a.y + H / 2 + outAt.get(l), x2 = b.x, y2 = b.y + H / 2 + inAt.get(l);
+    const bend = Math.max(GX * 0.5, (x2 - x1) * 0.45);
+    return `<path data-from="${d}" data-to="${id}" class="edge${s.tickets[d].status === 'done' ? ' met' : ''}" d="M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}"/>`;
+  });
 
   el.innerHTML = `
     <div class="board-bar">
       <h1>Dependencies</h1>
-      <p class="bar-note">Left to right is build order. Hover a card to trace what it needs and what it unlocks.</p>
+      <p class="bar-note">Left to right is build order. Hover a ticket to trace what it needs and unlocks.</p>
     </div>
     <div class="map-wrap">
       <div class="map-inner" style="width:${width}px;height:${height}px">

@@ -1,5 +1,7 @@
 // Small rendering helpers for the UI. Everything user- or agent-provided goes through esc().
 
+import { icon } from './icons.js';
+
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -78,18 +80,21 @@ export function diff(added, removed) {
   return `<span class="diff"><span class="add">+${added || 0}</span> <span class="del">−${removed || 0}</span></span>`;
 }
 
-const svg = (d) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
 export const ICON = {
-  check: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M5.5 8.2l1.8 1.8 3.4-3.6"/>'),
-  file: svg('<path d="M4 1.75h4.75L12 5v9.25H4z"/><path d="M8.5 1.75V5.25H12"/>'),
-  note: svg('<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>'),
-  link: svg('<path d="M6.5 9.5l3-3M5 7.5L3.8 8.7a2.3 2.3 0 003.3 3.3L8.3 10.8M11 8.5l1.2-1.2a2.3 2.3 0 00-3.3-3.3L7.7 5.2"/>'),
-  play: svg('<path d="M5 3.5v9l7-4.5z" class="fill"/>'),
-  pause: svg('<path d="M5 3.5h2v9H5zM9 3.5h2v9H9z" class="fill"/>'),
-  rewind: svg('<path d="M3.5 3.5v9M12.5 3.5v9L6 8z" class="fill"/>'),
-  close: svg('<path d="M4 4l8 8M12 4l-8 8"/>'),
-  replay: svg('<path d="M3 8a5 5 0 105-5H5.5"/><path d="M6.5 1.2L4.8 3l1.7 1.8"/>'),
-  download: svg('<path d="M8 2.5v8M4.8 7.5L8 10.7l3.2-3.2M3 13.5h10"/>'),
+  check: icon('squareCheck'),
+  tick: icon('check'),
+  file: icon('fileCode'),
+  note: icon('messageSquare'),
+  wait: icon('hourglass'),
+  alert: icon('circleAlert'),
+  play: icon('play'),
+  pause: icon('pause'),
+  rewind: icon('skipBack'),
+  close: icon('x'),
+  replay: icon('history'),
+  download: icon('download'),
+  chevron: icon('chevronDown'),
+  logo: icon('squareKanban'),
 };
 
 export function reducedMotion() {
