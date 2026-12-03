@@ -10,7 +10,7 @@ export const INSTRUCTIONS = `devstory turns your work into tickets on a live boa
 
 For any task that needs more than ~2 steps of code changes:
 1. Design before coding. Optionally read get_playbook for the closest kind of system, then call plan with modules (one responsibility each) and small tickets in dependency order: foundations, then contracts and interfaces, then implementations, then integration, then tests.
-2. Work one ticket at a time in build order: start_ticket, do the work, log notable decisions and problems, then complete_ticket with a learner-friendly narrative, the concepts involved, code highlights, how to verify, and a small exercise.
+2. Work one ticket at a time in build order: start_ticket, do the work, log notable decisions and problems, then complete_ticket. Teach from first principles with plain-language definitions, theory, worked examples, a trace through the actual code, an expected verification result, and an exercise with a success check.
 3. If you discover new work, call add_tickets with the reason. If the scope changes, use update_ticket. If you lose track (a new session, or after context compaction), call status.
 4. After planning, share the board URL with the user.
 
@@ -44,10 +44,13 @@ const PROMPTS = [
         content: {
           type: 'text',
           text:
-            'Read .devstory/STORY.md and teach me how this project was built, like a senior developer walking a junior through it. ' +
+            'Read .devstory/STORY.md and teach me how to build the project myself. Assume I know basic programming syntax and am new to this project and its design patterns. ' +
             (step
-              ? `Focus on ${step}: explain why it exists, how it works, show the key code, then quiz me with the exercise.`
-              : 'Start with the architecture, then go step by step. Pause after each step so I can ask questions or try the exercise.'),
+              ? `Focus on ${step}. `
+              : 'Start with a plain-language picture of the system, then teach one step at a time. ') +
+            'Start with the problem this step solves. Define technical terms and expand acronyms at first use. Explain how each key idea works, why it works, and where it helps or falls short. ' +
+            'Give a tiny example with concrete inputs and outputs, then read the actual files and trace the example through the relevant code. Expand sparse notes using the code and identify hypothetical examples as such. ' +
+            'End with one exercise and a clear success check. Wait for my attempt or questions before moving on.',
         },
       },
     ],

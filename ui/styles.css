@@ -402,6 +402,9 @@ body[data-view="board"] main, body[data-view="map"] main { display: flex; flex-d
 .concepts dt { font-weight: 600; margin-top: 12px; }
 .concepts dt:first-child { margin-top: 0; }
 .concepts dd { margin: 2px 0 0; color: var(--text-2); }
+.concepts .concept-label { font-weight: 600; color: var(--text); margin-bottom: 2px; }
+.concepts dd p:last-child { margin-bottom: 0; }
+.walkthrough li + li { margin-top: 8px; }
 .code-notes { padding-left: 18px; margin: 0 0 12px; }
 .code-notes li { margin-bottom: 4px; }
 .code { margin: 12px 0 0; border-radius: 8px; overflow: hidden; background: var(--sunken); border: 1px solid var(--line); }

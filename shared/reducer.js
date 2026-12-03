@@ -221,7 +221,7 @@ function mergeCompletion(prev, next) {
   const out = { ...prev };
   for (const [k, v] of Object.entries(next)) {
     if (v === undefined || v === null || v === '') continue;
-    if (Array.isArray(v)) out[k] = dedupe([...(prev[k] || []), ...v]);
+    if (Array.isArray(v) && k !== 'walkthrough') out[k] = dedupe([...(prev[k] || []), ...v]);
     else out[k] = v;
   }
   return out;

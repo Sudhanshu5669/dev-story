@@ -396,7 +396,8 @@ export function createTools(ctx) {
       description:
         "Close a ticket once its acceptance criteria are met. This is the chapter of the build story for this step, so write for a learner: " +
         'explain, like a senior developer pairing with a junior, what you built, why it comes at this point, and how it connects to the previous steps. ' +
-        'Name the concepts it teaches, point at the most instructive code, say how to verify it, and give a small exercise to rebuild it. ' +
+        'Teach each key term from first principles: define it in everyday words, explain what makes it work and when it helps, then work through a tiny example. ' +
+        'Trace a concrete input through the real code, describe the expected verification result, and give a small exercise with a success condition. ' +
         'Calling it again on a done ticket amends the record.',
       inputSchema: {
         type: 'object',
@@ -404,15 +405,21 @@ export function createTools(ctx) {
         properties: {
           id: { type: 'string' },
           summary: { type: 'string', description: 'One sentence: what now exists that did not before.' },
-          narrative: { type: 'string', description: '1-3 short paragraphs, first person plural ("we"). The why and how, not a file list.' },
+          narrative: { type: 'string', description: 'Start with the problem in everyday words and why it matters now. Introduce prerequisites and define unfamiliar terms or expand acronyms at first use. Explain the choice and its main trade-off. Use blank lines between paragraphs.' },
           concepts: {
             type: 'array',
             items: {
               type: 'object',
               required: ['name', 'explanation'],
-              properties: { name: { type: 'string' }, explanation: { type: 'string', description: '1-2 sentences, in the context of this project.' } },
+              properties: {
+                name: { type: 'string' },
+                explanation: { type: 'string', description: 'Plain-language definition that assumes no prior knowledge of the term.' },
+                theory: { type: 'string', description: 'Explain how the idea works and why it helps from first principles. Include when it applies or a meaningful limitation.' },
+                example: { type: 'string', description: 'Walk through a small example with concrete inputs, what happens, and the result. Define any new terms.' },
+              },
             },
           },
+          walkthrough: { type: 'array', description: 'An ordered trace of one real input through this step’s code. Name the actual symbols, show intermediate values and the final output, and explain a meaningful failure or edge case.', items: { type: 'string' } },
           highlights: {
             type: 'array',
             description: 'The 1-3 most instructive places in the code.',
@@ -422,11 +429,15 @@ export function createTools(ctx) {
               properties: { file: { type: 'string' }, symbol: { type: 'string' }, explanation: { type: 'string' } },
             },
           },
-          verify: { type: 'string', description: 'How to check it works: a command, test, or manual step.' },
+          verify: { type: 'string', description: 'Exact command or manual steps, with the result the learner should see and what it proves.' },
           exercise: {
             type: 'object',
             description: 'A practice task so the reader can rebuild this step themselves.',
-            properties: { task: { type: 'string' }, hints: { type: 'array', items: { type: 'string' } } },
+            properties: {
+              task: { type: 'string' },
+              success: { type: 'string', description: 'Observable result or check that tells the learner their solution works.' },
+              hints: { type: 'array', items: { type: 'string' } },
+            },
           },
           files: { type: 'array', items: { type: 'string' }, description: 'Files created/changed (only needed when the client has no edit hooks).' },
           followups: { type: 'array', items: { type: 'string' }, description: 'Ideas for later. Use add_tickets for anything that must happen now.' },
@@ -440,14 +451,20 @@ export function createTools(ctx) {
         if (t.status === 'cancelled') return fail(`${t.id} is cancelled. Reopen it with update_ticket status "todo" first.`);
         const amending = t.status === 'done';
         const exercise = args.exercise && str(args.exercise.task)
-          ? { task: str(args.exercise.task), hints: strs(args.exercise.hints) }
+          ? { task: str(args.exercise.task), success: str(args.exercise.success), hints: strs(args.exercise.hints) }
           : undefined;
         const completion = {
           summary: str(args.summary),
           narrative: str(args.narrative),
           concepts: arr(args.concepts)
-            .map((c) => (typeof c === 'string' ? { name: str(c), explanation: '' } : { name: str(c?.name), explanation: str(c?.explanation) }))
+            .map((c) => ({
+              name: str(typeof c === 'string' ? c : c?.name),
+              explanation: str(c?.explanation),
+              theory: str(c?.theory),
+              example: str(c?.example),
+            }))
             .filter((c) => c.name),
+          walkthrough: args.walkthrough == null ? undefined : strs(args.walkthrough),
           highlights: arr(args.highlights)
             .map((h) => (typeof h === 'string' ? { file: relPath(store.root, h), explanation: '' } : { file: relPath(store.root, h?.file), symbol: str(h?.symbol), explanation: str(h?.explanation) }))
             .filter((h) => h.file),
@@ -461,19 +478,20 @@ export function createTools(ctx) {
         events.push({ type: 'ticket.completed', ticketId: t.id, completion });
         store.append(...events);
         const s2 = afterWrite();
-        if (amending) return ok(`Amended the record for ${t.id}.`);
-
         const t2 = s2.tickets[t.id];
+        const tips = [];
+        const lesson = t2.completion;
+        if ((lesson.narrative || '').length < 160) tips.push('The narrative is thin. Learners get the most from why this piece exists, why it comes now, and how it connects to earlier steps. Call complete_ticket again to amend.');
+        if (!lesson.concepts.some((c) => c.explanation && c.theory && c.example)) tips.push('Teach a key concept with a plain-language definition, the theory behind it, and a worked example. Amend with complete_ticket if needed.');
+        if (!lesson.walkthrough?.length) tips.push('Add a walkthrough that traces a concrete input through the actual code to an observable result.');
+        if (!lesson.highlights.length) tips.push('No highlights. Point at the 1-3 most instructive files or symbols.');
+        if (!lesson.exercise?.success) tips.push('Give the learner a practice task and a way to tell when their solution works.');
+        if (amending) return ok([`Amended the record for ${t.id}.`, tips.length ? `Story tips:\n${bullets(tips)}` : '']);
         const fst = fileStats(t2.files);
         const unlocked = (dependentsMap(s2).get(t.id) || []).map((i) => s2.tickets[i]).filter((x) => isReady(s2, x));
         const planIds = s2.plans[t2.planId]?.ticketIds || s2.ticketOrder;
         const prog = progress(s2, planIds);
         const next = nextUp(s2);
-        const tips = [];
-        if (completion.narrative.length < 160) tips.push('The narrative is thin. Learners get the most from why this piece exists, why it comes now, and how it connects to earlier steps. Call complete_ticket again to amend.');
-        if (!completion.concepts.length) tips.push('No concepts recorded. Name 1-3 ideas this step teaches.');
-        if (!completion.highlights.length) tips.push('No highlights. Point at the 1-3 most instructive files or symbols.');
-        if (!completion.exercise) tips.push('No exercise. A small "rebuild it yourself" task turns the story into practice.');
         const planDone = prog.done + prog.cancelled === prog.total;
         const url = planDone ? await hub.url('story') : null;
         return ok([

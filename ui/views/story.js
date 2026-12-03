@@ -112,6 +112,7 @@ function step(x, stepOf, app) {
     <div class="box exercise">
       <h4>Try it yourself</h4>
       <p>${inline(ex.task)}</p>
+      ${ex.success ? `<p><b>You’re done when</b> ${inline(ex.success)}</p>` : ''}
       ${ex.hints?.length ? `<ol class="hints">${ex.hints.slice(0, shown).map((h) => `<li>${inline(h)}</li>`).join('')}</ol>
         ${shown < ex.hints.length ? `<button class="btn-sub" data-hint="${t.id}">Show hint ${shown + 1} of ${ex.hints.length}</button>` : ''}` : ''}
     </div>` : '';
@@ -127,7 +128,7 @@ function step(x, stepOf, app) {
       </header>
 
       ${x.builtOn.length ? `<div class="chips"><span class="muted small">Builds on</span>${x.builtOn.map(chip).join('')}</div>` : ''}
-      ${t.description ? paras(t.description) : ''}
+      ${hidden || !x.done || !(c.narrative && c.walkthrough?.length) ? paras(t.description) : ''}
 
       ${hidden ? `
         <div class="box practice-box">
@@ -137,11 +138,18 @@ function step(x, stepOf, app) {
           <button class="btn" data-reveal="${t.id}">Show how it was built</button>
         </div>` : x.done ? `
         ${c.narrative ? `<div class="narrative">${paras(c.narrative)}</div>` : paras(c.summary)}
-        ${x.concepts.length ? `<h4>Concepts</h4><dl class="concepts">${x.concepts.map((k) => `<dt>${esc(k.name)}</dt>${k.explanation ? `<dd>${inline(k.explanation)}</dd>` : '<dd></dd>'}`).join('')}</dl>` : ''}
+        ${x.concepts.length ? `<h4>Concepts</h4><dl class="concepts">${x.concepts.map((k) => `
+          <dt>${esc(k.name)}</dt>
+          <dd>
+            ${paras(k.explanation)}
+            ${k.theory ? `<p class="concept-label">How it works</p>${paras(k.theory)}` : ''}
+            ${k.example ? `<p class="concept-label">Worked example</p>${paras(k.example)}` : ''}
+          </dd>`).join('')}</dl>` : ''}
         ${notes.length ? `<h4>Along the way</h4>${notes.map((n) => `<div class="note n-${n.kind}"><span class="note-kind">${NOTE_LABEL[n.kind] || 'Note'}</span><p>${inline(n.text)}</p></div>`).join('')}` : ''}
         ${highlights.length || code ? `<h4>Code</h4>
           ${highlights.length ? `<ul class="code-notes">${highlights.map((h) => `<li><code>${esc(h.file)}</code>${h.symbol ? ` · <code>${esc(h.symbol)}</code>` : ''}${h.explanation ? ` — ${inline(h.explanation)}` : ''}</li>`).join('')}</ul>` : ''}
           ${code ? `<figure class="code"><figcaption>${esc(code.path)}</figcaption><pre><code>${esc(dedent(code.snippet))}</code></pre></figure>` : ''}` : ''}
+        ${c.walkthrough?.length ? `<h4>Follow the code</h4><ol class="walkthrough">${c.walkthrough.map((part) => `<li>${inline(part)}</li>`).join('')}</ol>` : ''}
         ${c.verify ? `<div class="box verify"><h4>Check it works</h4><p>${inline(c.verify)}</p></div>` : ''}
         ${app.practice ? '' : exercise}
         ${app.practice ? `<button class="btn-sub" data-reveal="${t.id}">Hide again</button>` : ''}` : `

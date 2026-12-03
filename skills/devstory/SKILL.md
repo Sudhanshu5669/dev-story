@@ -79,22 +79,16 @@ A good plan for a mid-sized task has 5-15 tickets. Tiny tasks (2-3 steps) still 
 
 ## Writing the story (complete_ticket)
 
-The reader is a developer rebuilding their skills who wants to be able to build this themselves.
+Assume the reader knows basic programming syntax and is new to the project and the techniques it uses.
 
-- **narrative**: 1-3 short paragraphs in "we". Start with the problem this step solves and why it comes now.
-  Connect to earlier steps by name ("the `TTSProvider` contract from step 2 means…"). Explain the shape before the details.
-  Don't list files; the code tour does that.
-- **concepts**: 1-3, each explained in this project's context in 1-2 sentences.
-- **highlights**: the 1-3 places in the code most worth reading, and what to notice there.
-- **verify**: the exact command or manual check.
-- **exercise**: a smaller variant the reader can do in 10-30 minutes, plus 2-3 hints that nudge without
-  giving it away. E.g. "Add a `FakeTTS` provider that returns silence, and make the contract tests pass with it."
-
-Weak: "Implemented the ElevenLabs provider."
-Strong: "With the `TTSProvider` contract in place, the first real provider is mostly translation: map our
-`Voice` to ElevenLabs' voice IDs and turn their chunked HTTP stream into `AudioChunk`s. The interesting part is
-streaming: we yield audio as it arrives instead of buffering the whole clip, which is what keeps a voicebot's
-first-word latency low…"
+- **narrative** explains the problem, what happens without this step, why it comes now, and why we chose this approach.
+  Name earlier steps when they matter. Define technical terms and expand acronyms at first use, including in code notes and exercises.
+- **concepts** covers the core ideas. For each, write an `explanation` in everyday words, `theory` for how and why it works and where it helps or falls short, and an `example` with specific inputs, intermediate steps, and the result.
+  For example, streaming means passing along each piece as it arrives. If pieces arrive at 100, 200 and 300 milliseconds, playback can start at 100 milliseconds when the first piece is ready to play. Collecting the whole clip would delay the start until at least 300 milliseconds.
+- **highlights** points to the code worth opening and tells the learner what to look for.
+- **walkthrough** traces one realistic input through named functions or files, from input to intermediate values to output. Explain one meaningful failure or edge case where relevant.
+- **verify** gives the exact command or manual steps, the expected result, and what that proves.
+- **exercise** gives a smaller variant the reader can build, a `success` check that lets them assess their own solution, and hints that help without giving away the answer.
 
 ## Playbooks
 

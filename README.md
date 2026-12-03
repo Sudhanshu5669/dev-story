@@ -24,8 +24,8 @@ the reasoning, the concepts, the code that matters, and an exercise for each ste
   its description, checklist, notes, files and history.
 - **The build story**, one numbered step per ticket. Steps follow the order a developer would build
   them in (dependencies first, foundations before features). Each step lists the earlier steps it builds on,
-  why it comes now, the narrative, concepts, decisions and problems hit along the way, a code tour, how to
-  check it works, and a *Try it yourself* exercise. **Practice mode** hides the answers so you can build each
+  why it comes now, plain-language definitions, the theory behind key ideas, worked examples, a trace
+  through the actual code, and a *Try it yourself* exercise with a success check. **Practice mode** hides the answers so you can build each
   step first. Export it as Markdown; it's also kept at `.devstory/STORY.md`.
 - **A dependency map** in build layers. Hover a ticket to trace what it needs and what it unlocks.
 - **Replay.** Everything is an append-only event log, so you can scrub or play back the whole build and

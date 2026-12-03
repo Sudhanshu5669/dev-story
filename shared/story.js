@@ -32,7 +32,15 @@ export function buildStory(s) {
       const named = new Map();
       for (const c of t.completion?.concepts || []) {
         const name = typeof c === 'string' ? c : c.name;
-        if (name) named.set(name.toLowerCase(), { name, explanation: typeof c === 'string' ? '' : c.explanation || '' });
+        if (!name) continue;
+        const key = name.toLowerCase();
+        const previous = named.get(key);
+        named.set(key, {
+          name,
+          explanation: c.explanation || previous?.explanation || '',
+          theory: c.theory || previous?.theory || '',
+          example: c.example || previous?.example || '',
+        });
       }
       for (const c of t.concepts || []) if (!named.has(c.toLowerCase())) named.set(c.toLowerCase(), { name: c, explanation: '' });
       step.concepts = [...named.values()];
@@ -135,7 +143,7 @@ function stepToMarkdown(step) {
   const o = [];
   o.push(`\n### Step ${step.n} · ${t.title}`);
   o.push(`\`${t.id}\` · \`${t.type}\`${t.module ? ` · module \`${t.module}\`` : ''}${step.done ? '' : ` · *${t.status.replace('_', ' ')}*`}`);
-  if (t.description) o.push(`\n**Why this step:** ${t.description}`);
+  if (t.description && !(c.narrative && c.walkthrough?.length)) o.push(`\n**Why this step:** ${t.description}`);
   if (step.builtOn.length) o.push(`**Builds on:** ${step.builtOn.map((x) => `${x.id} ${x.title}`).join('; ')}`);
   if (step.unlocks.length) o.push(`**Unlocks:** ${step.unlocks.map((x) => `${x.id} ${x.title}`).join('; ')}`);
   if (c.narrative) o.push(`\n${c.narrative}`);
@@ -144,7 +152,12 @@ function stepToMarkdown(step) {
   if (!step.done && t.acceptance.length) o.push(`\n**Done when:**\n${list(t.acceptance)}`);
 
   if (step.concepts.length) {
-    o.push(`\n**Concepts**\n${list(step.concepts.map((x) => `**${x.name}**${x.explanation ? ` — ${x.explanation}` : ''}`))}`);
+    o.push('\n#### Concepts');
+    for (const x of step.concepts) {
+      o.push(`\n**${x.name}**${x.explanation ? ` — ${x.explanation}` : ''}`);
+      if (x.theory) o.push(`\n**How it works**\n\n${x.theory}`);
+      if (x.example) o.push(`\n**Worked example**\n\n${x.example}`);
+    }
   }
   if (step.decisions.length) {
     o.push(`\n**Decisions along the way**\n${list(step.decisions.map((x) => x.text + (x.alternatives?.length ? ` *(rejected: ${x.alternatives.join(', ')})*` : '')))}`);
@@ -166,9 +179,13 @@ function stepToMarkdown(step) {
     const showcase = step.files.find((f) => f.snippet && explained.has(f.path)) || step.files.find((f) => f.snippet);
     if (showcase) o.push(`\n${fence(showcase.snippet, showcase.lang)}`);
   }
+  if (c.walkthrough?.length) {
+    o.push(`\n#### Follow the code\n\n${c.walkthrough.map((part, i) => `${i + 1}. ${part}`).join('\n')}`);
+  }
   if (c.verify) o.push(`\n**Verify it:** ${c.verify}`);
   if (c.exercise?.task) {
     o.push(`\n> **Try it yourself:** ${c.exercise.task}`);
+    if (c.exercise.success) o.push(`>\n> **You’re done when:** ${c.exercise.success}`);
     if (c.exercise.hints?.length) {
       o.push(`>\n> <details><summary>Hints</summary>\n>\n${c.exercise.hints.map((h, i) => `> ${i + 1}. ${h}`).join('\n')}\n>\n> </details>`);
     }

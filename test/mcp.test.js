@@ -25,6 +25,8 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
 
     const prompts = await c.request('prompts/list', {});
     assert.deepEqual(prompts.result.prompts.map((p) => p.name), ['plan', 'teach']);
+    const teaching = await c.request('prompts/get', { name: 'teach', arguments: { step: '2' } });
+    assert.match(teaching.result.messages[0].content.text, /Focus on 2[\s\S]*why it works[\s\S]*concrete inputs and outputs/);
     const missing = await c.request('nonexistent/method', {});
     assert.equal(missing.error.code, -32601);
 
@@ -85,18 +87,35 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     assert.equal(r.isError, false, r.text);
     assert.match(r.text, /✓/);
     assert.match(r.text, /narrative is thin/);
+    assert.match(r.text, /the theory behind it, and a worked example/);
     assert.match(r.text, /1 file/);
 
     r = await c.call('complete_ticket', {
       id: id(2),
       summary: 'Contract defined',
       narrative: 'We defined the contract every provider implements so the rest of the system never imports a vendor SDK directly. This is the heart of the ports-and-adapters design.',
-      concepts: [{ name: 'Abstract base class', explanation: 'A class that declares methods subclasses must implement.' }],
+      concepts: [{
+        name: 'Abstract base class',
+        explanation: 'A shared class that lists required methods.',
+        theory: 'Python checks for missing methods when you create the object.',
+        example: 'A fake with no stream method raises TypeError.',
+      }],
+      walkthrough: ['Create the fake provider.', 'Collect the pieces in the order they arrive.'],
       highlights: [{ file: 'src/tts/base.py', symbol: 'TTSProvider', explanation: 'the contract' }],
-      exercise: { task: 'Add a FakeTTS that yields silence', hints: ['subclass TTSProvider'] },
+      exercise: { task: 'Add a FakeTTS that yields silence', success: 'A stream returns two silent pieces.', hints: ['subclass TTSProvider'] },
     });
     assert.match(r.text, /Unlocked/);
     assert.doesNotMatch(r.text, /narrative is thin/);
+    assert.doesNotMatch(r.text, /Story tips/);
+
+    r = await c.call('complete_ticket', {
+      id: id(2),
+      summary: 'Contract defined',
+      narrative: '',
+      walkthrough: ['Call stream on the fake provider.'],
+    });
+    assert.match(r.text, /Amended the record/);
+    assert.doesNotMatch(r.text, /Story tips/);
 
     r = await c.call('update_ticket', { id: id(4), status: 'blocked' });
     assert.equal(r.isError, true);
@@ -127,6 +146,11 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     assert.match(story, /## Chapter 1/);
     assert.match(story, /Step 1 · Load provider credentials/);
     assert.match(story, /Try it yourself/);
+    assert.match(story, /\*\*How it works\*\*[\s\S]*Python checks for missing methods/);
+    assert.match(story, /\*\*Worked example\*\*[\s\S]*A fake with no stream method raises TypeError/);
+    assert.match(story, /Follow the code\n\n1\. Call stream on the fake provider\./);
+    assert.doesNotMatch(story, /Collect the pieces in the order they arrive/);
+    assert.match(story, /You’re done when:\*\* A stream returns two silent pieces/);
 
     const events = fs.readFileSync(path.join(project, '.devstory', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
     assert.equal(events[0].type, 'project.init');

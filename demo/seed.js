@@ -18,11 +18,11 @@ function script() {
     type: 'plan.created',
     plan: {
       id: 'P1',
-      goal: 'Build a TTS adapter layer for the voicebot with ElevenLabs and Azure providers',
+      goal: 'Connect a voicebot to ElevenLabs and Azure for text-to-speech',
       summary:
-        'Callers depend on one TTSProvider contract that streams audio chunks. Each vendor is an adapter behind it, sharing an HTTP client with retries and typed errors. A registry picks the provider from config, and one contract test suite keeps every adapter honest.',
+        'A voicebot turns written text into sound using text-to-speech (TTS). ElevenLabs and Azure offer this service, but they expect different requests and return sound in different forms. We give the bot one set of methods to call, then write an adapter for each service to translate those calls. The bot can start playback as pieces of sound arrive. We also build an offline fake that returns silence so we can test the same path without paying for a service.',
       architecture: {
-        style: 'Ports & adapters: bot → TTSProvider contract ← vendor adapters, selected by a registry',
+        style: 'The bot calls TTSProvider to request sound. A small lookup called a registry reads the chosen service from settings and supplies the right adapter.',
         modules: [
           { name: 'config', responsibility: 'Load and validate provider settings and secrets from the environment' },
           { name: 'tts', responsibility: 'The TTS contract, shared audio types, errors, HTTP helper and registry', depends_on: ['config'] },
@@ -62,7 +62,7 @@ function script() {
       ['Abstract stream() and list_voices()', 'AudioChunk and Voice dataclasses', 'Typed error hierarchy with no vendor imports'], [], ['abstract base class', 'dependency inversion']),
     T('VOI-3', 'Shared HTTP client with retry, timeouts and typed errors', 'foundation', 'tts',
       'Both vendors are HTTP APIs that rate-limit and occasionally 5xx. One shared client keeps retry and error-translation logic in one place instead of copy-pasted per adapter.',
-      ['Retries 429/5xx with exponential backoff + jitter', 'Translates status codes to TTSError subclasses', 'Unit tested with a fake transport'], ['VOI-2'], ['exponential backoff', 'error translation']),
+      ['Retries 429/5xx with exponential backoff + jitter', 'Translates status codes to TTSError subclasses', 'Unit tested with a fake transport'], ['VOI-2'], ['exponential backoff with jitter', 'error translation']),
     T('VOI-4', 'ElevenLabs provider with streaming synthesis', 'implementation', 'tts-elevenlabs',
       'The first real adapter. It proves the contract can express a streaming vendor and gives the bot its first voice.',
       ['Streams AudioChunks as bytes arrive', 'Maps our Voice to ElevenLabs voice ids', 'Tests run on recorded fixtures, no network'], ['VOI-1', 'VOI-2', 'VOI-3'], ['adapter pattern', 'async iterators']),
@@ -133,17 +133,18 @@ def test_secrets_are_masked():
     type: 'ticket.completed', ticketId: 'VOI-1',
     completion: {
       summary: 'Settings load once at startup and fail fast with a clear message.',
-      narrative: 'Before any audio can be produced, every adapter needs credentials, so configuration is the first brick. We read the environment once into a frozen dataclass: the rest of the code receives a typed TTSConfig instead of poking at os.environ, which makes it trivial to test (pass a dict) and impossible to mutate by accident.\n\nTwo details matter in production. Validation is provider-aware, so a developer using the fake provider needs no secrets at all. And secrets are wrapped in a tiny str subclass whose repr is masked, so a stray log line or traceback can’t leak an API key.',
+      narrative: 'The bot needs to know which text-to-speech service to call and, for a paid service, which key proves it has permission. We let whoever runs the program supply those settings as environment variables, named values available to the running program. We collect and check them at startup so a missing key is found before a caller is waiting to hear audio.\n\nPython’s dataclass collects related values into one object. Freezing that object prevents ordinary assignment to its fields after creation. Passing a dictionary of pretend settings into the loader also lets a test run without changing the computer’s real environment.',
       concepts: [
-        { name: 'Fail-fast configuration', explanation: 'Validate settings at startup so misconfiguration crashes immediately with a clear message, instead of surfacing later as a confusing runtime error mid-call.' },
-        { name: 'Secrets handling', explanation: 'Treat keys as values that must never be printed: masking repr() protects logs, tracebacks and debug output.' },
+        { name: 'Fail-fast configuration', explanation: 'Check required settings as soon as the program starts.', theory: 'The best time to discover a missing setting is before work depends on it. Check the settings needed for the selected service. Otherwise a missing Azure key would stop someone who only wants to run the offline fake.', example: 'Start with TTS_PROVIDER set to elevenlabs and leave ELEVENLABS_API_KEY out. The settings loader raises ConfigError naming the missing key before it sends a request.' },
+        { name: 'Secrets handling', explanation: 'Keep private keys out of source files and routine diagnostic output.', theory: 'Python calls repr() to build a text representation of an object, such as the values shown when inspecting a dataclass. Masking that representation reduces accidental exposure. Code can still leak the raw value if it writes the key to a log directly.', example: 'Load a test key such as sk-123. Printing repr(cfg) must leave sk-123 out, even though the code that sends the request can still use the key.' },
       ],
+      walkthrough: ['TTSConfig.from_env receives a dictionary of settings so this example can run without reading the computer’s environment.', 'It builds a settings object and calls require_for with the chosen provider. The fake can start with no secret keys.', 'For elevenlabs, a missing key raises ConfigError. Supplying a key lets the caller receive the checked settings.'],
       highlights: [
         { file: 'voicebot/config.py', symbol: 'TTSConfig.from_env', explanation: 'Takes env as a parameter (defaulting to os.environ). That one choice makes the function testable without touching real environment variables.' },
         { file: 'voicebot/config.py', symbol: 'Secret.__repr__', explanation: 'A three-line guard against the most common way keys leak.' },
       ],
       verify: 'pytest tests/test_config.py',
-      exercise: { task: 'Add a TTS_TIMEOUT_SECONDS setting that defaults to 10 and rejects non-positive numbers with a ConfigError.', hints: ['Parse it in from_env, not where it is used.', 'float("abc") raises ValueError: translate it.', 'Write the failing test first.'] },
+      exercise: { task: 'Add a setting named TTS_TIMEOUT_SECONDS for the maximum time a request may wait.', success: 'Leaving it unset gives 10 seconds, setting it to "2.5" gives 2.5 seconds, and values such as "abc" or "0" raise ConfigError.', hints: ['Read and convert the value in from_env.', 'Python’s float() converts numeric text and raises ValueError on "abc".'] },
     },
   });
 
@@ -199,18 +200,19 @@ class UnknownVoice(TTSError): ...`, { created: true });
     type: 'ticket.completed', ticketId: 'VOI-2',
     completion: {
       summary: 'The TTSProvider contract, audio types and error hierarchy exist, with zero vendor imports.',
-      narrative: 'This is the most important file in the feature, and it contains almost no logic. We designed it from the bot’s point of view: the bot needs audio as early as possible, so the core operation is stream(), an async iterator of AudioChunks. A buffered synthesize() is still handy for things like voicemail, so we implemented it once in the base class on top of stream(); no provider will ever need to write it.\n\nThe errors file is the other half of the contract. Callers will catch TTSError and its subclasses, never a requests or azure exception, which is what lets us swap vendors without touching the bot. Notice what is not here: no HTTP, no vendor names, no config. Dependencies point inward to this file, never out of it.',
+      narrative: 'A voicebot needs the same actions from every speech service. It needs to ask which voices are available and turn text into sound. We write that agreement, called a contract, before connecting a service so the bot can use the same methods with ElevenLabs, Azure or a local fake.\n\nThe bot can play each piece of sound as it arrives using stream(). An async iterator lets Python wait for the next piece while other tasks can run. A caller saving a voicemail may want every piece combined into one byte string. The shared synthesize() method does that by collecting the pieces in memory. That makes it convenient for short clips and delays the result until the full clip is ready.',
       concepts: [
-        { name: 'Abstract base class', explanation: 'A class that declares methods subclasses must implement; Python refuses to instantiate a provider that forgot one, so mistakes surface immediately.' },
-        { name: 'Dependency inversion', explanation: 'High-level code (the bot) and low-level code (vendor adapters) both depend on this abstraction, instead of the bot depending on vendors.' },
-        { name: 'Template method', explanation: 'synthesize() is a fixed algorithm in the base class built on a step (stream) that subclasses provide.' },
+        { name: 'Abstract base class', explanation: 'A shared class that lists methods every concrete version must provide.', theory: 'Python checks that a child class implements each method marked abstract when someone tries to create an object from it. This catches missing methods early. Tests still need to check what each method returns.', example: 'A FakeTTS class that implements stream() but forgets list_voices() raises TypeError when you call FakeTTS(). Add both methods and Python can create the object.' },
+        { name: 'Dependency inversion', explanation: 'The bot and each speech service agree on an interface owned by the bot.', theory: 'The bot names the actions it needs in TTSProvider. A service-specific class handles details such as voice identifiers and error messages. Changing a provider only affects the bot if the shared agreement changes.', example: 'Call provider.stream("Hi", voice) with a local fake in a test and an ElevenLabs provider in production. The bot uses the same call in both cases.' },
+        { name: 'Template method', explanation: 'A shared method defines the overall recipe and lets child classes supply one step.', theory: 'synthesize() always combines the byte data in order, so we can write that part once. Each provider supplies stream(), since acquiring the next piece depends on the service.', example: 'If stream() yields chunks containing b"A" and b"B", synthesize() returns b"AB". Those bytes stand in for two pieces of sound in this example.' },
       ],
+      walkthrough: ['A caller passes text and a Voice object to TTSProvider.synthesize. Voice carries an identifier, display name and language.', 'synthesize calls self.stream, which is supplied by the active provider. An AudioChunk carries bytes along with information such as the sampling rate.', 'The async loop reads each piece as it arrives, and b"".join combines the byte strings in order after the stream ends.'],
       highlights: [
         { file: 'voicebot/tts/base.py', symbol: 'TTSProvider.synthesize', explanation: 'A concrete method on an abstract class: written once, inherited by every provider.' },
         { file: 'voicebot/tts/errors.py', symbol: 'RateLimited', explanation: 'Carries retry_after so the retry logic in the next step can honour the vendor’s hint.' },
       ],
       verify: 'python -c "from voicebot.tts.base import TTSProvider; TTSProvider()" should raise TypeError (cannot instantiate abstract class).',
-      exercise: { task: 'Add a `supports_ssml: bool` capability flag to the contract with a safe default, and explain in a comment why a flag beats an abstract method here.', hints: ['Not every vendor supports SSML: what should the default be?', 'Class attributes can act as capability flags.'] },
+      exercise: { task: 'Write a tiny provider whose stream method yields a piece containing b"A" and then one containing b"B". Use it to test the shared synthesize method.', success: 'Calling synthesize on the new provider returns b"AB", even though the provider only implements stream and list_voices.', hints: ['Make stream an async def with two yield statements.', 'For this test, list_voices can return an empty list.'] },
     },
   });
 
@@ -233,10 +235,11 @@ class UnknownVoice(TTSError): ...`, { created: true });
     completion: {
       summary: 'A zero-dependency provider for tests and offline development.',
       narrative: 'We built the fake before the real vendors on purpose: it is the first proof that the contract is implementable, and it unblocks everything downstream (registry, bot tests) without network access or API keys. It yields 100 ms chunks just like a real streaming vendor, so code that consumes the stream gets realistic behaviour.',
-      concepts: [{ name: 'Test doubles', explanation: 'A fake is a working, simplified implementation (unlike a mock, which only records calls), so tests exercise real behaviour quickly and deterministically.' }],
+      concepts: [{ name: 'Test doubles', explanation: 'A test double stands in for something a program normally uses. A fake is a working, simplified stand-in.', theory: 'The fake follows the same input and output agreement as a real provider, so tests can exercise the bot’s timing and playback logic without using a network or paid keys. It cannot tell us whether a real service accepts our requests or produces usable speech.', example: 'Call FakeTTS.stream with the same text twice. Both calls produce the same lengths of silent audio, so a test can check the pieces without checking what a person said.' }],
+      walkthrough: ['FakeTTS.stream estimates a sound duration from the number of characters in the text.', 'It turns that duration into a byte count and yields AudioChunk objects containing zero bytes as sample values, which represent silence.', 'Each piece is up to 3,200 bytes. If 640 bytes remain after the full pieces, the final AudioChunk contains 640 bytes.'],
       highlights: [{ file: 'voicebot/tts/fake.py', symbol: 'FakeTTS.stream', explanation: 'Chunking mirrors real vendors so consumers are tested against realistic streaming.' }],
       verify: 'pytest tests/tts -k fake',
-      exercise: { task: 'Make FakeTTS optionally fail on the Nth call with ProviderUnavailable, so you can test the bot’s fallback path.', hints: ['Constructor argument fail_on_call: int | None.', 'Count calls on the instance.'] },
+      exercise: { task: 'Let the fake simulate a service outage on a chosen call, such as the third request.', success: 'With fail_on_call set to 3, the first two streams yield silence and the third raises ProviderUnavailable.', hints: ['Store a request counter on the object.', 'Read from the stream in your test to run its body.'] },
     },
   });
 
@@ -277,15 +280,16 @@ def raise_for_status(resp):
       summary: 'One HTTP helper owns timeouts, retries with backoff and jitter, and status → TTSError translation.',
       narrative: 'Both vendors speak HTTP, rate-limit us, and occasionally fall over. Rather than teach each adapter to cope, we wrote the coping once. request_with_retry retries only the failures that can succeed on a second try (429 and 5xx), waits exponentially longer each time, and adds jitter so many bot instances don’t retry in lockstep.\n\nThe bump in the road is worth remembering: retrying everything sounds safe, but a wrong API key would then fail four times slowly. Classifying errors as transient vs permanent is the real design work in any retry loop.',
       concepts: [
-        { name: 'Exponential backoff with jitter', explanation: 'Wait 0.25s, 0.5s, 1s… between retries, randomized ±20%, so a struggling service gets breathing room and clients don’t synchronize.' },
-        { name: 'Error translation', explanation: 'Converting vendor/HTTP failures into our own TTSError types at the boundary keeps vendor details out of the rest of the code.' },
+        { name: 'Exponential backoff with jitter', explanation: 'Wait longer after each failed attempt and vary each wait a little.', theory: 'Doubling the wait after each failure gives an overloaded service time to recover. A small random change, called jitter, spreads requests out so many callers do not try again at once. Only retry when the failure may clear and repeating the request is acceptable.', example: 'After three temporary failures the base waits are 0.25, 0.5 and 1 second. With 20 percent jitter, the first wait lands between 0.20 and 0.30 seconds.' },
+        { name: 'Error translation', explanation: 'Turn outside error codes into error names that make sense inside this program.', theory: 'The part of the bot that decides what to do next can handle one set of errors. The network code interprets the response codes and decides when the request has failed for good.', example: 'A reply of 401 means the service rejected the request’s credentials. The helper raises AuthError immediately so the caller can report the credentials problem.' },
       ],
+      walkthrough: ['request_with_retry gets response codes 503, 503 and 200 from the test client. A 503 means the service is temporarily unavailable.', '503 is in RETRYABLE. The helper calculates a wait and tries the same request again, up to its attempt limit.', '200 is outside the retry list. raise_for_status accepts the response and the helper returns it. The test checks that this took three calls.'],
       highlights: [
         { file: 'voicebot/tts/http.py', symbol: 'request_with_retry', explanation: 'Note how the last attempt falls through to raise_for_status, so the caller sees a typed error rather than a generic one.' },
         { file: 'tests/tts/test_http.py', explanation: 'A fake transport scripts the server’s responses, which tests retries without sleeping or networking.' },
       ],
       verify: 'pytest tests/tts/test_http.py',
-      exercise: { task: 'Add a total time budget (e.g. 3 s) after which retries stop even if attempts remain.', hints: ['Record time.monotonic() at the start.', 'Check the budget before sleeping, not after.'] },
+      exercise: { task: 'Stop retrying if the proposed wait would use up a three-second time budget.', success: 'A failed response after 2.8 seconds with a proposed 0.5-second wait causes no new request.', hints: ['Read time.monotonic() at the start to measure elapsed time.', 'Compare elapsed time plus the proposed delay to the limit before sleeping.'] },
     },
   });
 
@@ -342,12 +346,14 @@ def raise_for_status(resp):
       summary: 'An incremental MP3 → 16 kHz PCM decoder that works chunk by chunk.',
       narrative: 'This ticket did not exist in the original plan; we found it while wiring up ElevenLabs, when the bot played static. The audio was fine, but it was MP3 and the bot expected raw PCM. It would have been easy to bury a decoder inside the ElevenLabs adapter. Instead we gave codecs their own small module, because Azure or any future vendor may need the same conversion, and because “talk to a vendor” and “convert audio formats” change for different reasons.\n\nThe decoder is incremental: feed it bytes as they arrive and it returns whatever PCM is ready, so streaming latency is preserved end to end.',
       concepts: [
-        { name: 'Codecs', explanation: 'MP3 is compressed; PCM is raw samples. Converting between them needs a decoder that understands MP3 frames.' },
-        { name: 'Single responsibility', explanation: 'Decoding changes for audio reasons and vendor adapters change for API reasons, so they live in different modules.' },
+        { name: 'Codecs', explanation: 'A codec describes how to write or read sound in a particular form.', theory: 'Pulse-code modulation (PCM) represents sound as a sequence of measured levels called samples. MP3 compresses the sound to use fewer bytes. Feeding compressed bytes to a player that expects samples treats the wrong numbers as sound and can produce noise.', example: 'One second at 16,000 samples per second, using one channel and two bytes per sample, produces 32,000 bytes of PCM. The decoder takes MP3 bytes and produces samples in that form.' },
+        { name: 'Incremental decoding', explanation: 'Decode the available pieces as they arrive and keep any unfinished piece for the next call.', theory: 'A unit of MP3 data can be split across two network deliveries. Keeping one decoder open lets it remember what it already received and continue when enough bytes arrive.', example: 'If the first delivery ends halfway through an MP3 frame, feed() may return no new samples yet. Sending the next bytes lets the decoder finish that frame and emit sound.' },
+        { name: 'Single responsibility', explanation: 'Give a module one coherent job.', theory: 'The audio converter can change because playback needs a new sound format. The service adapter can change because the service expects a different request. Keeping the two jobs separate makes each change easier to test on its own.', example: 'A second service that returns MP3 can use the same converter without copying the code that talks to ElevenLabs.' },
       ],
+      walkthrough: ['StreamingMp3Decoder starts FFmpeg, an audio conversion program, configured for one channel at 16,000 samples per second.', 'feed writes incoming MP3 bytes to the program’s input stream. The same conversion process handles every piece.', 'The reader takes any ready PCM bytes from the program’s output. If none are ready yet, the adapter can keep receiving data.'],
       highlights: [{ file: 'voicebot/audio/transcode.py', symbol: 'StreamingMp3Decoder.feed', explanation: 'Push-in/drain-out shape that keeps the pipeline streaming.' }],
       verify: 'pytest tests/audio -k decoder (uses a 2 s MP3 fixture and checks the PCM length ≈ 2 s × 16000 × 2 bytes)',
-      exercise: { task: 'Add a close() method that flushes the remaining PCM and terminates ffmpeg, and use it in a context manager.', hints: ['Closing stdin tells ffmpeg the input is done.', 'Implement __enter__/__exit__ or contextlib.contextmanager.'] },
+      exercise: { task: 'Add a finish() method that signals the end of the audio input and returns the remaining output samples.', success: 'A known two-second clip produces about 64,000 output bytes across feed() and finish(), and the converter process exits.', hints: ['Closing the input pipe tells FFmpeg the complete clip has arrived.', 'Keep reading the output until the converter closes the output pipe.'] },
     },
   });
   touch(2, 'voicebot/tts/elevenlabs.py', 6, 2, `            decoder = StreamingMp3Decoder()
@@ -364,15 +370,17 @@ def raise_for_status(resp):
       summary: 'The bot can speak through ElevenLabs, streaming PCM chunks as they arrive.',
       narrative: 'With the contract, the HTTP helper and the decoder in place, the adapter itself is mostly translation: our Voice becomes an ElevenLabs voice id, their streaming endpoint becomes an async iterator, their MP3 becomes our PCM. That thinness is the payoff of the earlier steps. All the hard, reusable parts already live elsewhere.\n\nNote the constructor accepts an optional client. In production it builds its own, but tests inject a client that replays recorded HTTP responses, so the suite runs offline and deterministically.',
       concepts: [
-        { name: 'Adapter pattern', explanation: 'A class that converts one interface (the ElevenLabs API) into the one callers expect (TTSProvider).' },
-        { name: 'Dependency injection', explanation: 'Passing the HTTP client in, rather than creating it inside, lets tests substitute a recorded one.' },
+        { name: 'Adapter pattern', explanation: 'An adapter translates between the operations our program expects and the operations an outside service offers.', theory: 'Keeping the translation in one class lets the caller keep using the same shapes for input, sound and errors when services change. The adapter still needs tests to confirm its translation matches the service.', example: 'The bot calls stream("Hello", voice). The ElevenLabs adapter puts voice.id in the request address, sends the text, then turns the returned audio into AudioChunk objects.' },
+        { name: 'Dependency injection', explanation: 'Give an object a tool it uses from the outside.', theory: 'Both a real and a test network client can provide the same request methods. Supplying a test client makes it possible to choose the response and repeat the same test without contacting the service.', example: 'Pass a recorded client response for “Hello” into the constructor. The test can check that every result has the expected PCM encoding even without an ElevenLabs key.' },
+        { name: 'Async iterators', explanation: 'A way to ask for values one by one when the next value might take time to arrive.', theory: 'Python’s async for waits for one new value at a time. Other tasks can run while the value is pending, and the player can start as soon as a piece of playable sound is ready.', example: 'If playable audio arrives after 100, 200 and 300 milliseconds, the player can begin at 100 milliseconds without collecting the whole clip first.' },
       ],
+      walkthrough: ['ElevenLabsTTS.stream takes text and the voice identifier. The identifier selects the service’s voice and the text becomes part of the request body.', 'The service sends MP3 bytes in pieces. The adapter passes each piece to StreamingMp3Decoder.feed to get any samples that are ready.', 'For each ready piece of PCM, stream yields an AudioChunk. The test confirms that some chunks arrive and all advertise the correct encoding.'],
       highlights: [
         { file: 'voicebot/tts/elevenlabs.py', symbol: 'ElevenLabsTTS.stream', explanation: 'Three translations in a dozen lines: voice id, transport stream, audio format.' },
         { file: 'tests/tts/test_elevenlabs.py', explanation: 'Recorded fixtures (VCR-style) make vendor tests fast and free.' },
       ],
       verify: 'pytest tests/tts/test_elevenlabs.py; then TTS_PROVIDER=elevenlabs python -m voicebot.say "hello"',
-      exercise: { task: 'Implement list_voices() for ElevenLabs by mapping their /v1/voices response into Voice objects, with a recorded fixture test.', hints: ['Reuse request_with_retry.', 'Their language code may be missing: decide a fallback and test it.'] },
+      exercise: { task: 'Implement list_voices() by translating a saved example response from /v1/voices into Voice objects.', success: 'A test using a saved response with two voices gets two Voice objects with the matching names and identifiers, without contacting the service.', hints: ['Use request_with_retry for the request.', 'Decide what language to record when the response leaves it out.'] },
     },
   });
 
