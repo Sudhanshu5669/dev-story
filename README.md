@@ -1,10 +1,12 @@
 # devstory
 
-**A planning and learning layer for coding agents.** With devstory enabled, your agent designs
-before it codes. It breaks every multi-step task into small system-design tickets, works through them one
-at a time on a live board you can watch, and narrates each finished ticket. When the work is done you
-have a step-by-step **build story**: how a developer would build this project piece by piece, with
-the reasoning, the concepts, the code that matters, and an exercise for each step.
+**A planning and learning layer for coding agents.** With devstory enabled, your agent researches how
+your kind of system is built well, asks how comfortable you are with each technology it will use, and
+then plans the work as small tickets on a live board you can watch. Every finished ticket becomes a
+lesson paced to your level, so when the work is done you have a **build story** that teaches you to
+build the project yourself, from setup to the last test.
+
+Works with Claude Code, OpenAI Codex, Google Antigravity, Gemini CLI, Cursor and any other MCP client.
 
 ```
  agent ──MCP──▶ devstory server ──append──▶ .devstory/events.jsonl ◀──watch── hub ──SSE──▶ browser
@@ -14,11 +16,17 @@ the reasoning, the concepts, the code that matters, and an exercise for each ste
 
 ## What you get
 
-- **Design before code.** The agent reads a playbook for the kind of system it's building (CRUD API,
-  provider adapters, realtime pipeline, frontend, CLI, data pipeline, feature slice, refactor), then plans
-  modules and tickets. The server **reviews the plan** before accepting it: it rejects dependency cycles,
-  and warns about oversized tickets, implementations that skip their interface, modules that depend on each
-  other in a loop, and plans with no tests.
+- **Research before design.** devstory ships no canned architecture advice. For every plan the agent
+  researches how this specific kind of system is built well (official docs, write-ups from teams running
+  similar systems, open-source projects of the same shape, your codebase) and records its findings, sources,
+  the options it weighed and its recommendation. That research opens the build story.
+- **Paced to you.** Before planning, the agent asks whether you're a beginner, intermediate or advanced in
+  each technology the project needs. Beginners get a *primer* lesson before a tool is first used and smaller
+  steps; intermediates get the why and the idioms; advanced developers get trade-offs and edge cases. Levels
+  are remembered across projects (and confirmed each time).
+- **Reviewed plans.** `plan` is rejected until research is recorded and every skill has a level. The server
+  also rejects dependency cycles and warns about oversized tickets, implementations that skip their interface,
+  modules that depend on each other in a loop, plans with no tests, and beginner skills with no primer.
 - **A live board** at `http://127.0.0.1:4747`. Tickets move from *Waiting* to *Ready* (all
   dependencies done), *In progress*, *Blocked* and *Done* as the agent works, Trello-style. Click a card for
   its description, checklist, notes, files and history.
@@ -55,7 +63,7 @@ From inside Claude Code:
 /plugin install devstory@devstory-local
 ```
 
-Restart Claude Code. The plugin brings the MCP server (tools), the `devstory` skill and playbooks, the
+Restart Claude Code. The plugin brings the MCP server (tools), the `devstory` skill, the
 hooks, and two commands:
 
 - `/devstory:board`: open the board and summarize where things stand
@@ -63,30 +71,35 @@ hooks, and two commands:
 
 For a one-off session without installing, clone the repo and run `claude --plugin-dir ./dev-story`.
 
-## Use with other MCP clients (Cursor, Claude Desktop, Codex, Gemini CLI, …)
+## Use with Codex, Antigravity, Gemini CLI, Cursor and others
 
-The core is a plain stdio MCP server, and its instructions travel with it. Point your client at:
+The core is a plain stdio MCP server, so any agent that speaks MCP can use it. Two steps:
 
-```json
-{
-  "mcpServers": {
-    "devstory": { "command": "node", "args": ["/absolute/path/to/devstory/bin/devstory.js", "mcp"] }
-  }
-}
+```bash
+node bin/devstory.js setup codex --write     # or: antigravity, gemini, cursor, other (omit --write to just print the config)
+cd your-project && node /path/to/devstory/bin/devstory.js init --agent codex
 ```
 
-Without hooks, file edits aren't captured automatically. The agent can list them in `complete_ticket.files` instead.
+`setup` registers the MCP server in the agent's config (`~/.codex/config.toml`,
+`~/.gemini/antigravity/mcp_config.json`, `~/.gemini/settings.json`, `~/.cursor/mcp.json`).
+`init` writes the devstory workflow (the same text as the Claude Code skill) into the file that agent reads:
+`AGENTS.md`, `.agent/rules/devstory.md`, `GEMINI.md` or `.cursor/rules/devstory.mdc`. It keeps
+anything else in those files and refreshes its own section when re-run.
+
+For any other client, point it at `node /absolute/path/to/devstory/bin/devstory.js mcp` and its rules at `AGENTS.md`.
+Without hooks, file edits aren't captured automatically; the agent lists them in `complete_ticket.files` instead.
 
 ## The agent's tools
 
 | Tool | Purpose |
 |---|---|
-| `get_playbook` | Proven decompositions for common system shapes |
-| `plan` | Goal, architecture (style, modules, decisions) and tickets. Validated and ordered |
+| `research` | How this kind of system is built well: use case, findings with sources, options weighed, recommendation, stack |
+| `learner_profile` | Your level (beginner / intermediate / advanced) in each technology; paces every lesson |
+| `plan` | Goal, stack, architecture (style, modules, decisions) and tickets tagged with skills. Validated and ordered |
 | `add_tickets` | Work discovered mid-flight, with the reason |
-| `start_ticket` | Mark a ticket in progress; returns its acceptance criteria |
+| `start_ticket` | Mark a ticket in progress; returns its acceptance criteria and how deep to teach it |
 | `log` | Decisions (and rejected alternatives), problems, lessons |
-| `complete_ticket` | Narrative, concepts, highlights, how to verify, an exercise |
+| `complete_ticket` | The lesson: narrative, concepts, walkthrough, highlights, how to verify, an exercise |
 | `update_ticket` | Re-scope, re-link, block, cancel, reopen |
 | `status` | Where things stand (use after compaction); one ticket in full |
 | `open_board` | Open the board in the browser |
@@ -94,6 +107,8 @@ Without hooks, file edits aren't captured automatically. The agent can list them
 ## CLI
 
 ```
+devstory setup [agent]       connect codex, claude, antigravity, gemini, cursor or other (--write)
+devstory init [dir]          write the workflow into the project's agent instruction files (--agent <name>)
 devstory ui [dir]            start/attach the hub and open the board
 devstory demo [--live]       seed the sample project
 devstory status [dir] [id]   print the board for a project
@@ -105,7 +120,7 @@ devstory mcp                 run the MCP server on stdio
 
 - `<project>/.devstory/events.jsonl` is the append-only log, the source of truth. It's worth committing:
   the story travels with the repo. `STORY.md` sits next to it.
-- `~/.devstory/` holds hub state (`hub.json`, `hub.log`) and the list of known projects.
+- `~/.devstory/` holds hub state (`hub.json`, `hub.log`), the list of known projects, and `learner.json` (your levels from earlier projects, offered as suggestions to confirm).
 - The hub is a single background process shared by all sessions, bound to `127.0.0.1` only. It refuses
   requests addressed to any other host name, and it exits after 30 idle minutes with no open boards.
 
@@ -117,10 +132,10 @@ a plan is created), `DEVSTORY_NO_HUB=1` (no UI, tracking only), `DEVSTORY_HOME`,
 ```
 .claude-plugin/   plugin + local marketplace manifests
 bin/devstory.js   CLI entry (mcp, hub, ui, demo, status, export)
-server/           MCP protocol, tools, plan review (lint), event store, hub (HTTP + SSE)
-shared/           reducer, dependency graph, story builder: used by server, hooks AND browser
+server/           MCP protocol, tools, plan review (lint), event store, hub (HTTP + SSE), agent setup
+shared/           reducer, dependency graph, pacing, story builder: used by server, hooks AND browser
 hooks/            Claude Code hooks: edit tracking, session-start context
-skills/devstory/  the skill (workflow, design principles, narrative guide) + playbooks
+skills/devstory/  the workflow (research, levels, planning, lessons); also what `devstory init` writes for other agents
 ui/               the board, no build step (vanilla ES modules)
 demo/             sample project
 test/             node --test suites

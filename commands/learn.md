@@ -4,8 +4,8 @@ argument-hint: "[step number or ticket id]"
 ---
 Read `.devstory/STORY.md` (if it doesn't exist, say there's no recorded story yet and stop).
 
-Teach me how to build this project myself. Assume I know basic programming syntax and am new to the project, its tools, and its design patterns.
-Focus: $ARGUMENTS (if empty, start from the architecture and go step by step).
+Teach me how to build this project myself. The story's "Your levels" section says how comfortable I am with each technology: go slowly and define everything where I'm a beginner, focus on the why where I'm intermediate, and stick to trade-offs and edge cases where I'm advanced. If it has no levels, ask me before you start.
+Focus: $ARGUMENTS (if empty, start from the research and the architecture, then go step by step).
 
 For each step:
 1. Start with a concrete problem and what would happen without this step. Explain why it comes now.

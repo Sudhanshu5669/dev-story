@@ -77,3 +77,33 @@ test('hub: registers projects, serves events, streams appends, guards hosts', as
     hub.shutdown('test done');
   }
 });
+
+test('hub: a log replaced by a larger one (demo re-seeded) is reloaded, not appended to', async () => {
+  const hub = await startHub({ port: 0, persistent: true, log: () => {} });
+  try {
+    const store = new Store(tmpDir());
+    store.init();
+    store.append({ type: 'plan.created', plan: { id: 'P1', goal: 'Old goal' } });
+    await fetch(`http://127.0.0.1:${hub.port}/api/projects/register`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ root: store.root }),
+    });
+    assert.equal(JSON.parse((await get(hub.port, '/api/projects')).body)[0].goal, 'Old goal');
+
+    const fs = await import('node:fs');
+    fs.rmSync(store.file);
+    store.init();
+    store.append({ type: 'plan.created', plan: { id: 'P1', goal: 'A new and much longer goal than before' } });
+    for (let i = 0; i < 5; i++) store.append({ type: 'ticket.created', ticket: { id: `X-${i}`, title: `ticket ${i}`, planId: 'P1' } });
+
+    let goal;
+    for (let i = 0; i < 50 && goal !== 'A new and much longer goal than before'; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      goal = JSON.parse((await get(hub.port, '/api/projects')).body)[0].goal;
+    }
+    assert.equal(goal, 'A new and much longer goal than before');
+    const evs = JSON.parse((await get(hub.port, `/api/projects/${store.id}/events`)).body);
+    assert.equal(evs.events.length, 7);
+  } finally {
+    hub.shutdown('test done');
+  }
+});

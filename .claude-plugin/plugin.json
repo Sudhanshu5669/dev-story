@@ -1,7 +1,7 @@
 {
   "name": "devstory",
   "version": "0.1.0",
-  "description": "Plans every multi-step task as system-design tickets on a live board, then turns those tickets into a step-by-step build story you can learn from.",
+  "description": "Researches the design, asks your level in each technology, plans the work as tickets on a live board, and turns each ticket into a lesson paced to you.",
   "author": {
     "name": "Sudhanshu5669",
     "url": "https://github.com/Sudhanshu5669"

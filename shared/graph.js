@@ -2,6 +2,7 @@
 
 /** How "low" in the stack a ticket type sits. Lower ranks are built first when dependencies allow. */
 export const TYPE_RANK = {
+  primer: -1, // a lesson on a skill the learner is new to, taught before the project first uses it
   foundation: 0,
   infra: 0,
   spike: 1,

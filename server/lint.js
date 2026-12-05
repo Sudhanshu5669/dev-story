@@ -2,11 +2,12 @@
 // hints are returned to the agent so it can improve the breakdown.
 
 import { findCycle, reaches } from '../shared/graph.js';
+import { levelOf, skillKey } from '../shared/pacing.js';
 
 /**
  * @param {object} p
  * @param {object} p.state   current board state
- * @param {object[]} p.tickets  normalized new tickets ({ id, title, type, module, dependsOn, acceptance, estimate })
+ * @param {object[]} p.tickets  normalized new tickets ({ id, title, type, module, dependsOn, acceptance, estimate, skills })
  * @param {object[]} [p.modules] architecture.modules from the plan
  * @param {boolean} [p.isPlan] whole new plan (vs. a few added tickets)
  */
@@ -81,6 +82,35 @@ export function lintPlan({ state, tickets, modules = [], isPlan = true }) {
     if (reallyUnknown.length) hints.push(`Modules used by tickets but missing from architecture.modules: ${reallyUnknown.join(', ')}.`);
   } else if (isPlan && tickets.length >= 4) {
     hints.push('No architecture.modules given. Listing modules and their responsibilities makes the design (and the story) much clearer.');
+  }
+
+  // Pacing: a skill the learner is new to gets taught (a primer ticket) before the project leans on it.
+  const missingPrimer = new Set();
+  const bigBeginner = [];
+  for (const t of tickets) {
+    if (t.type === 'primer') continue;
+    const beginnerSkills = (t.skills || []).filter((sk) => levelOf(state, sk) === 'beginner');
+    for (const sk of beginnerSkills) {
+      const primers = ids.filter((id) => {
+        const x = all[id];
+        return x.type === 'primer' && x.status !== 'cancelled' && (x.skills || []).some((y) => skillKey(y) === skillKey(sk));
+      });
+      if (!primers.length) missingPrimer.add(sk);
+      else if (!primers.some((pid) => reaches(t.id, pid, depsOf))) {
+        warnings.push(`${t.id} “${t.title}” uses ${sk}, which the learner is new to, but doesn't depend on its primer ${primers[0]}. Make it depend on the primer so the lesson comes first.`);
+      }
+    }
+    if (beginnerSkills.length && t.estimate !== 'S') bigBeginner.push(t.id);
+  }
+  if (missingPrimer.size) {
+    const names = [...missingPrimer];
+    warnings.push(
+      `The learner is a beginner in ${names.join(', ')}, but no primer ticket teaches ${names.length === 1 ? 'it' : 'them'}. ` +
+        `Add a ticket with type "primer" and skills [${names.map((n) => `"${n}"`).join(', ')}] (setup, core mental model, the commands this project needs), and make the first tickets that use it depend on it.`
+    );
+  }
+  if (bigBeginner.length) {
+    hints.push(`${bigBeginner.join(', ')} ${bigBeginner.length === 1 ? 'uses a skill' : 'use skills'} the learner is new to and ${bigBeginner.length === 1 ? 'is' : 'are'} not size S. Smaller steps make better lessons for a beginner.`);
   }
 
   if (isPlan) {

@@ -1,6 +1,7 @@
 // Small rendering helpers for the UI. Everything user- or agent-provided goes through esc().
 
 import { icon } from './icons.js';
+import { LEVELS, LEVEL_LABEL, DEPTH } from '/shared/pacing.js';
 
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -74,7 +75,23 @@ export const LIST_HINT = {
 
 export const NOTE_LABEL = { decision: 'Decision', problem: 'Problem', learning: 'Lesson', note: 'Note' };
 
-export const label = (type) => `<span class="label t-${esc(type)}">${esc(type)}</span>`;
+export const TYPE_LABEL = { primer: 'lesson' };
+export const label = (type) => `<span class="tag t-${esc(type)}">${esc(TYPE_LABEL[type] || type)}</span>`;
+
+/** Three dots, lit up to the learner's level: ●○○ beginner, ●●○ intermediate, ●●● advanced. */
+export function dots(level) {
+  const n = LEVELS.indexOf(level) + 1;
+  return `<span class="dots lv-${esc(level || 'unknown')}" title="${level ? LEVEL_LABEL[level] : 'Level not given'}">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+}
+
+export function skillChip(name, level) {
+  return `<span class="skill">${dots(level)}<span>${esc(name)}</span></span>`;
+}
+
+export function paceNote(level) {
+  return level ? `<span class="pace">${dots(level)}Paced for ${LEVEL_LABEL[level].toLowerCase()} · ${DEPTH[level].pace.toLowerCase()}</span>` : '';
+}
+
 
 export function diff(added, removed) {
   return `<span class="diff"><span class="add">+${added || 0}</span> <span class="del">−${removed || 0}</span></span>`;
@@ -95,6 +112,8 @@ export const ICON = {
   download: icon('download'),
   chevron: icon('chevronDown'),
   logo: icon('squareKanban'),
+  out: icon('arrowUpRight'),
+  lesson: icon('bookOpen'),
 };
 
 export function reducedMotion() {
@@ -110,13 +129,26 @@ export function flip(container, selector, mutate) {
   container.querySelectorAll(selector).forEach((n) => {
     const b = before.get(n.dataset.key);
     if (!b) {
-      n.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+      n.animate([{ opacity: 0, transform: 'translateY(10px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.9,.25,1)' });
       return;
     }
     const a = n.getBoundingClientRect();
     const dx = b.left - a.left;
     const dy = b.top - a.top;
     if (Math.abs(dx) + Math.abs(dy) < 1) return;
-    n.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    // a slight overshoot so a card landing in a new list reads as a deliberate move
+    n.animate([{ transform: `translate(${dx}px, ${dy}px) scale(1.02)`, zIndex: 2 }, { transform: 'none', zIndex: 2 }], { duration: 560, easing: 'cubic-bezier(.34,1.36,.5,1)' });
   });
+}
+
+/** Status icons (14px): dashed = waiting, open = ready, half = in progress, slashed = blocked, checked = done. */
+const STATUS_SVG = {
+  backlog: '<circle cx="7" cy="7" r="5.5" stroke-dasharray="2.2 2.1"/>',
+  ready: '<circle cx="7" cy="7" r="5.5"/>',
+  in_progress: '<circle cx="7" cy="7" r="5.5"/><path d="M7 3.6a3.4 3.4 0 0 1 0 6.8z" class="fill"/>',
+  blocked: '<circle cx="7" cy="7" r="5.5"/><path d="M3.2 10.8l7.6-7.6"/>',
+  done: '<circle cx="7" cy="7" r="6.2" class="fill"/><path d="M4.4 7.2l1.8 1.8 3.4-3.6" class="knock"/>',
+};
+export function statusIcon(col, title = LIST_LABEL[col] || '') {
+  return `<svg class="si si-${col}" viewBox="0 0 14 14" width="14" height="14" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>${STATUS_SVG[col] || STATUS_SVG.backlog}</svg>`;
 }

@@ -3,11 +3,12 @@
 // replay logic powers the live board, the story and the time-travel slider.
 
 import { TYPE_RANK, topoOrder } from './graph.js';
+import { normLevel, skillKey } from './pacing.js';
 
 export const CLOSED = new Set(['done', 'cancelled']);
 export const COLUMNS = ['backlog', 'ready', 'in_progress', 'blocked', 'done'];
 const FEED_LIMIT = 2000;
-const UPDATABLE = ['title', 'description', 'acceptance', 'module', 'type', 'estimate', 'concepts', 'dependsOn'];
+const UPDATABLE = ['title', 'description', 'acceptance', 'module', 'type', 'estimate', 'concepts', 'skills', 'dependsOn'];
 
 export function emptyState() {
   return {
@@ -18,6 +19,10 @@ export function emptyState() {
     ticketOrder: [],
     inProgress: [], // ticket ids, most recently started last ("the active ticket")
     untracked: { files: {}, edits: 0 }, // edits made while no ticket was active
+    learner: { skills: {} }, // skillKey -> { name, level, note, ts }
+    research: {}, // id -> research record
+    researchOrder: [],
+    pendingResearch: [], // research recorded before the plan it informs
     sessions: 0,
     seq: 0,
     planSeq: 0,
@@ -53,6 +58,9 @@ export function applyEvent(s, ev) {
         goal: p.goal || '',
         summary: p.summary || '',
         architecture: normalizeArchitecture(p.architecture),
+        stack: p.stack || [],
+        researchSkipped: p.researchSkipped || '',
+        research: s.pendingResearch.splice(0),
         createdAt: ev.ts,
         ticketIds: [],
         notes: [],
@@ -77,6 +85,7 @@ export function applyEvent(s, ev) {
         acceptance: x.acceptance || [],
         dependsOn: x.dependsOn || [],
         concepts: x.concepts || [],
+        skills: x.skills || [],
         estimate: x.estimate || 'M',
         reason: x.reason || '',
         status: 'todo',
@@ -182,6 +191,40 @@ export function applyEvent(s, ev) {
       break;
     }
 
+    case 'research.recorded': {
+      const r = ev.research || {};
+      if (!r.id || s.research[r.id]) break;
+      s.research[r.id] = {
+        id: r.id,
+        useCase: r.useCase || '',
+        questions: r.questions || [],
+        findings: r.findings || [],
+        options: r.options || [],
+        recommendation: r.recommendation || '',
+        stack: r.stack || [],
+        ts: ev.ts,
+      };
+      s.researchOrder.push(r.id);
+      const plan = ev.planId && s.plans[ev.planId];
+      if (plan) plan.research.push(r.id);
+      else s.pendingResearch.push(r.id);
+      pushFeed(s, ev, 'research', null, `Researched ${r.useCase ? `“${truncate(r.useCase, 90)}”` : 'the design'} (${(r.findings || []).length} findings)`);
+      break;
+    }
+
+    case 'learner.profile': {
+      const rated = [];
+      for (const x of ev.skills || []) {
+        const level = normLevel(x?.level);
+        const key = skillKey(x?.name);
+        if (!key || !level) continue;
+        s.learner.skills[key] = { name: String(x.name).trim(), level, note: x.note || '', ts: ev.ts };
+        rated.push(`${String(x.name).trim()} (${level})`);
+      }
+      if (rated.length) pushFeed(s, ev, 'profile', null, `Learner levels: ${rated.join(', ')}`);
+      break;
+    }
+
     case 'session.started':
       s.sessions++;
       pushFeed(s, ev, 'session', null, `Session ${s.sessions} started${ev.source && ev.source !== 'startup' ? ` (${ev.source})` : ''}`);
@@ -196,6 +239,11 @@ export function applyEvent(s, ev) {
 function pushFeed(s, ev, kind, ticketId, text) {
   s.feed.push({ ts: ev.ts, kind, ticketId, text, i: s.events - 1 }); // i: index of the event in the log
   if (s.feed.length > FEED_LIMIT) s.feed.splice(0, s.feed.length - FEED_LIMIT);
+}
+
+function truncate(t, n) {
+  t = String(t);
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 }
 
 function normalizeArchitecture(a) {

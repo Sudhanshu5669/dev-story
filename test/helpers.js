@@ -74,8 +74,21 @@ export function runHook(script, payload, env = {}) {
   });
 }
 
+export const TTS_RESEARCH = {
+  use_case: 'A voicebot that speaks replies on live phone calls; first audio must start within ~300 ms',
+  questions: ['Stream or buffer?', 'How do vendors differ?'],
+  findings: [
+    { topic: 'Latency', insight: 'Both vendors stream audio chunks; time to first chunk dominates perceived latency.', source: 'https://elevenlabs.io/docs' },
+    { topic: 'Formats', insight: 'Vendors return different codecs, so a conversion step is needed.' },
+  ],
+  options: [{ name: 'ports & adapters', verdict: 'chosen', why: 'two vendors behind one contract' }, { name: 'call SDKs directly', verdict: 'rejected' }],
+  recommendation: 'One TTSProvider contract, one adapter per vendor, picked by config.',
+  stack: ['Python', 'HTTP APIs'],
+};
+
 export const TTS_PLAN = {
   goal: 'Write a voicebot TTS adapter with ElevenLabs and Azure providers',
+  stack: ['Python', 'HTTP APIs'],
   summary: 'A TTSProvider contract with one adapter per vendor, a registry that picks one from config, and contract tests every adapter must pass.',
   architecture: {
     style: 'ports & adapters',
@@ -88,10 +101,10 @@ export const TTS_PLAN = {
     decisions: [{ title: 'Streaming first', choice: 'stream() is the primary API', alternatives: ['buffer whole clips'], why: 'first-word latency' }],
   },
   tickets: [
-    { key: 'config', title: 'Load provider credentials from env', type: 'foundation', module: 'config', acceptance: ['missing keys fail fast'], estimate: 'S' },
-    { key: 'base', title: 'Define TTSProvider base class', type: 'interface', module: 'tts', acceptance: ['abstract stream()'], concepts: ['abstract base class'] },
-    { key: 'eleven', title: 'Implement ElevenLabs provider', type: 'implementation', module: 'tts-elevenlabs', depends_on: ['config', 'base'], acceptance: ['streams chunks'] },
-    { key: 'azure', title: 'Implement Azure provider', type: 'implementation', module: 'tts-azure', depends_on: ['config', 'base'], acceptance: ['streams chunks'] },
+    { key: 'config', title: 'Load provider credentials from env', type: 'foundation', module: 'config', acceptance: ['missing keys fail fast'], estimate: 'S', skills: ['Python'] },
+    { key: 'base', title: 'Define TTSProvider base class', type: 'interface', module: 'tts', acceptance: ['abstract stream()'], concepts: ['abstract base class'], skills: ['Python'] },
+    { key: 'eleven', title: 'Implement ElevenLabs provider', type: 'implementation', module: 'tts-elevenlabs', depends_on: ['config', 'base'], acceptance: ['streams chunks'], skills: ['Python', 'HTTP APIs'] },
+    { key: 'azure', title: 'Implement Azure provider', type: 'implementation', module: 'tts-azure', depends_on: ['config', 'base'], acceptance: ['streams chunks'], skills: ['Python', 'HTTP APIs'] },
     { key: 'registry', title: 'Provider registry selected by config', type: 'integration', module: 'tts', depends_on: ['eleven', 'azure'], acceptance: ['unknown name raises'] },
     { key: 'contract-tests', title: 'Contract tests for every provider', type: 'test', module: 'tts', depends_on: ['registry'], acceptance: ['both providers pass'] },
   ],

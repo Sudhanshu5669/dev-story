@@ -1,16 +1,16 @@
 // The MCP tools the agent uses to plan, track and narrate its work.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { TICKET_TYPES, findCycle } from '../shared/graph.js';
 import {
   CLOSED, activeTicket, buildOrder, dependentsMap, fileStats, isReady, nextUp, progress,
 } from '../shared/reducer.js';
+import {
+  DEPTH, LEVELS, LEVEL_LABEL, PRIMER_BRIEF, levelOf, normLevel, profileList, skillKey, ticketLevel, unrated,
+} from '../shared/pacing.js';
 import { lintPlan } from './lint.js';
 import { openBrowser } from './hub-client.js';
-import { PKG_ROOT } from './paths.js';
-
-export const PLAYBOOK_DIR = path.join(PKG_ROOT, 'skills', 'devstory', 'playbooks');
+import { readRemembered, remember } from './learner.js';
 
 // ---------- small helpers ----------
 
@@ -29,6 +29,7 @@ const TYPE_ALIASES = {
   contract: 'interface', abstraction: 'interface', api: 'feature', ui: 'feature', bug: 'fix', bugfix: 'fix',
   doc: 'docs', documentation: 'docs', wiring: 'integration', glue: 'integration', research: 'spike',
   ops: 'infra', deploy: 'infra', ci: 'infra',
+  lesson: 'primer', tutorial: 'primer', intro: 'primer', learn: 'primer', learning: 'primer', basics: 'primer',
 };
 const normType = (v) => {
   const t = slug(v).replace(/-/g, '');
@@ -75,6 +76,7 @@ export function normalizeTickets(raws, s) {
       description: str(raw.description),
       acceptance: strs(raw.acceptance),
       concepts: strs(raw.concepts),
+      skills: uniqSkills(strs(raw.skills)),
       estimate: normEstimate(raw.estimate),
       dependsOn: [],
       _deps: strs(raw.depends_on ?? raw.dependsOn),
@@ -90,6 +92,17 @@ export function normalizeTickets(raws, s) {
     delete t._deps;
   }
   return { tickets: out, errors };
+}
+
+/** Drop repeated skill names (case-insensitive), keeping the first spelling. */
+function uniqSkills(names) {
+  const seen = new Set();
+  return names.filter((n) => {
+    const k = skillKey(n);
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 function cleanArchitecture(a) {
@@ -112,31 +125,6 @@ function lintBlock(l) {
   return parts.join('\n\n');
 }
 
-// ---------- playbooks ----------
-
-function readFrontMatter(text) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  const meta = {};
-  if (m) for (const l of m[1].split(/\r?\n/)) {
-    const kv = l.match(/^(\w+):\s*(.*)$/);
-    if (kv) meta[kv[1]] = kv[2].trim();
-  }
-  return { meta, body: m ? text.slice(m[0].length) : text };
-}
-
-export function listPlaybooks() {
-  try {
-    return fs.readdirSync(PLAYBOOK_DIR)
-      .filter((f) => f.endsWith('.md'))
-      .map((f) => {
-        const { meta } = readFrontMatter(fs.readFileSync(path.join(PLAYBOOK_DIR, f), 'utf8'));
-        return { name: f.replace(/\.md$/, ''), title: meta.title || f, useWhen: meta.use_when || '' };
-      });
-  } catch {
-    return [];
-  }
-}
-
 // ---------- tool definitions ----------
 
 const TICKET_SCHEMA = {
@@ -145,19 +133,40 @@ const TICKET_SCHEMA = {
   properties: {
     key: { type: 'string', description: 'Short unique slug that depends_on can reference within this call, e.g. "tts-base".' },
     title: { type: 'string', description: 'Imperative and specific, e.g. "Define abstract TTSProvider interface".' },
-    type: { type: 'string', enum: TICKET_TYPES, description: 'foundation/infra: config, scaffolding, schema. interface: contracts, base classes, types. implementation/feature: concrete behaviour. integration: wiring pieces together. test, docs, refactor, fix, spike, chore.' },
+    type: { type: 'string', enum: TICKET_TYPES, description: 'primer: a lesson on a skill the learner is new to, before the project first uses it. foundation/infra: config, scaffolding, schema. interface: contracts, base classes, types. implementation/feature: concrete behaviour. integration: wiring pieces together. test, docs, refactor, fix, spike, chore.' },
     module: { type: 'string', description: 'Module this ticket belongs to (one of architecture.modules).' },
     description: { type: 'string', description: 'What this piece is for and why it comes at this point in the build.' },
     acceptance: { type: 'array', items: { type: 'string' }, description: '1-4 checkable outcomes that define done.' },
     depends_on: { type: 'array', items: { type: 'string' }, description: 'Keys from this call, or existing ticket ids, that must be finished first.' },
     concepts: { type: 'array', items: { type: 'string' }, description: 'Engineering concepts a learner meets here, e.g. "abstract base class", "repository pattern", "migrations".' },
+    skills: { type: 'array', items: { type: 'string' }, description: 'Technologies and skills from the stack this ticket exercises, e.g. ["PostgreSQL", "SQL"]. The lesson is paced by the learner\'s level in them.' },
     estimate: { type: 'string', enum: ['S', 'M', 'L'], description: 'S ≈ <50 changed lines, M ≈ <200. L means: split it.' },
   },
 };
 
+const RESEARCH_DESCRIPTION =
+  'Research how this specific kind of system is built well, BEFORE planning. Don\'t plan from generic patterns you remember: look it up for this exact use case, ' +
+  'with whatever research tools you have (web search, documentation fetchers, the existing codebase). Find out: the core entities and flows; ' +
+  "the load, latency, consistency and cost constraints that matter at THIS project's scale; how mature systems of the same kind are architected and why; " +
+  'the failure modes they guard against; security and privacy concerns; and which libraries or services are the current, maintained choices. ' +
+  'Prefer primary sources: official docs, engineering write-ups from teams running similar systems, well-known open-source projects of the same shape, standards. ' +
+  'Choose the simplest design that meets the real requirements and say what would change at a larger scale. ' +
+  'Record what you learned here; it opens the build story. Call it again with plan_id to add findings during the build.';
+
+const LEARNER_DESCRIPTION =
+  'Record how comfortable the user is with each technology or skill the project will use: beginner, intermediate or advanced. ' +
+  'Ask the user BEFORE planning, in one short message that lists the stack; never guess their level. ' +
+  'Lessons are paced by these answers: beginners get primer lessons and first-principles explanations, intermediates get the why and the idioms, ' +
+  'advanced learners get trade-offs and edge cases. Call with no arguments to see current levels and levels remembered from earlier projects (confirm those with the user).';
+
+const rateList = (names, remembered) =>
+  bullets(names.map((n) => {
+    const r = remembered[skillKey(n)];
+    return r ? `${n} (last time: ${r.level}; confirm)` : n;
+  }));
+
 export function createTools(ctx) {
   const { store, hub } = ctx;
-  const playbooks = listPlaybooks();
 
   async function boardUrl({ open = false } = {}) {
     const url = await hub.url();
@@ -176,30 +185,152 @@ export function createTools(ctx) {
 
   return [
     {
-      name: 'get_playbook',
-      description:
-        'Get a proven decomposition for a kind of system (typical modules, build order, example tickets, concepts, pitfalls). ' +
-        'Read the closest one before calling plan. Call without archetype to list them.',
+      name: 'research',
+      description: RESEARCH_DESCRIPTION,
+      inputSchema: {
+        type: 'object',
+        required: ['use_case', 'findings', 'recommendation'],
+        properties: {
+          use_case: { type: 'string', description: 'What is being built, for whom, and the constraints that shape the design: expected scale, latency, budget, deployment, team.' },
+          questions: { type: 'array', items: { type: 'string' }, description: 'The design questions you set out to answer.' },
+          findings: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              type: 'object',
+              required: ['topic', 'insight'],
+              properties: {
+                topic: { type: 'string' },
+                insight: { type: 'string', description: 'What you learned and what it means for this project.' },
+                source: { type: 'string', description: 'URL, document or repository it came from; "codebase: <path>" for existing code; "first principles" when you could not look it up.' },
+              },
+            },
+          },
+          options: {
+            type: 'array',
+            description: 'Architectures, patterns or technologies you weighed for this use case.',
+            items: {
+              type: 'object',
+              required: ['name', 'verdict'],
+              properties: {
+                name: { type: 'string' },
+                verdict: { type: 'string', enum: ['chosen', 'rejected', 'later'] },
+                why: { type: 'string' },
+              },
+            },
+          },
+          recommendation: { type: 'string', description: 'The design you will build and why it fits this use case better than the alternatives.' },
+          stack: { type: 'array', items: { type: 'string' }, description: 'Languages, frameworks, services and core skills the build will use, e.g. "TypeScript", "PostgreSQL", "WebSockets". You ask the learner their level in each.' },
+          plan_id: { type: 'string', description: 'Attach to an existing plan (research done mid-build). Omit before planning: it attaches to the next plan.' },
+        },
+      },
+      handler: async (args = {}) => {
+        const s = store.state();
+        const findings = arr(args.findings)
+          .map((f) => (typeof f === 'string' ? { topic: '', insight: str(f), source: '' } : { topic: str(f?.topic), insight: str(f?.insight), source: str(f?.source) }))
+          .filter((f) => f.insight);
+        const errors = [];
+        if (!str(args.use_case)) errors.push('use_case is required: what is being built, for whom, and its constraints.');
+        if (!findings.length) errors.push('findings needs at least one entry with an insight.');
+        if (!str(args.recommendation)) errors.push('recommendation is required: the design you will build and why.');
+        let planId;
+        if (args.plan_id) {
+          planId = s.plans[str(args.plan_id).toUpperCase()]?.id;
+          if (!planId) errors.push(`No plan "${args.plan_id}". Omit plan_id to attach this research to the next plan.`);
+        }
+        if (errors.length) return fail(`Research not recorded. Fix these:\n${bullets(errors)}`);
+        const stack = uniqSkills(strs(args.stack));
+        const id = `R${s.researchOrder.length + 1}`;
+        store.init();
+        store.append({
+          type: 'research.recorded',
+          planId,
+          research: {
+            id,
+            useCase: str(args.use_case),
+            questions: strs(args.questions),
+            findings,
+            options: arr(args.options)
+              .filter((o) => o && str(o.name))
+              .map((o) => ({ name: str(o.name), verdict: ['chosen', 'rejected', 'later'].includes(str(o.verdict)) ? str(o.verdict) : 'rejected', why: str(o.why) })),
+            recommendation: str(args.recommendation),
+            stack,
+          },
+        });
+        const s2 = afterWrite();
+        const unsourced = findings.filter((f) => !f.source).length;
+        const missing = unrated(s2, stack);
+        const remembered = readRemembered();
+        return ok([
+          `Recorded research ${id}: ${findings.length} finding${findings.length === 1 ? '' : 's'}${planId ? ` on ${planId}` : ', attached to the next plan'}.`,
+          unsourced ? `${unsourced} finding${unsourced === 1 ? ' has' : 's have'} no source. Cite where each idea came from so the learner can read further (call research again to add them).` : '',
+          !stack.length ? 'No stack listed. Name the technologies and skills the build will use so lessons can be paced to the learner.' : '',
+          missing.length
+            ? `Next: ask the user, in one short message, whether they are a beginner, intermediate or advanced in each of these, then call learner_profile with the answers:\n${rateList(missing, remembered)}\nDon't start planning until they answer; the plan and every lesson are paced by it.`
+            : planId ? '' : 'The learner has rated this whole stack. Next: plan.',
+        ]);
+      },
+    },
+
+    {
+      name: 'learner_profile',
+      description: LEARNER_DESCRIPTION,
       inputSchema: {
         type: 'object',
         properties: {
-          archetype: {
-            type: 'string',
-            description: `One of: ${playbooks.map((p) => p.name).join(', ') || 'general'}. Omit to list all with when-to-use notes.`,
+          skills: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['name', 'level'],
+              properties: {
+                name: { type: 'string', description: 'A technology or skill, e.g. "React", "SQL", "Docker", "async Python".' },
+                level: { type: 'string', enum: LEVELS },
+                note: { type: 'string', description: 'Anything the user added, e.g. "used it at work, never set it up myself".' },
+              },
+            },
           },
         },
       },
-      handler: async ({ archetype } = {}) => {
-        const name = slug(archetype);
-        const hit = playbooks.find((p) => p.name === name);
-        if (!hit) {
+      handler: async ({ skills } = {}) => {
+        const s = store.exists() ? store.state() : null;
+        const current = s ? profileList(s) : [];
+        const remembered = readRemembered();
+        const stackSeen = s ? uniqSkills([...s.pendingResearch, ...s.researchOrder.slice(-1)].flatMap((rid) => s.research[rid]?.stack || [])) : [];
+        if (!arr(skills).length) {
+          const known = new Set(current.map((x) => skillKey(x.name)));
+          const fromBefore = Object.values(remembered).filter((x) => !known.has(skillKey(x.name)));
+          const todo = s ? unrated(s, stackSeen) : [];
           return ok([
-            name ? `No playbook "${archetype}".` : '',
-            `Playbooks (pick the closest; combine if the system has several shapes):\n${bullets(playbooks.map((p) => `${p.name}: ${p.title}${p.useWhen ? ` (use when: ${p.useWhen})` : ''}`))}`,
+            current.length ? `Levels for this project:\n${bullets(current.map((x) => `${x.name}: ${x.level}${x.note ? ` (${x.note})` : ''}`))}` : 'No levels recorded for this project yet.',
+            fromBefore.length ? `Remembered from earlier projects (confirm with the user before relying on them):\n${bullets(fromBefore.map((x) => `${x.name}: ${x.level}`))}` : '',
+            todo.length ? `Still to ask about (from the research stack):\n${rateList(todo, remembered)}` : '',
           ]);
         }
-        const { body } = readFrontMatter(fs.readFileSync(path.join(PLAYBOOK_DIR, `${hit.name}.md`), 'utf8'));
-        return ok(body.trim());
+        const rows = [];
+        const errors = [];
+        arr(skills).forEach((x, i) => {
+          const name = str(x?.name);
+          const level = normLevel(x?.level);
+          if (!name) return errors.push(`skills[${i}] needs a name.`);
+          if (!level) return errors.push(`${name}: level must be beginner, intermediate or advanced (got "${str(x?.level)}").`);
+          rows.push({ name, level, note: str(x?.note) });
+        });
+        if (errors.length) return fail(`Nothing recorded. Fix these:\n${bullets(errors)}`);
+        store.init();
+        store.append({ type: 'learner.profile', skills: rows });
+        remember(rows);
+        const s2 = afterWrite();
+        const still = unrated(s2, stackSeen);
+        const byLevel = LEVELS.map((lv) => [lv, rows.filter((r) => r.level === lv).map((r) => r.name)]).filter(([, n]) => n.length);
+        return ok([
+          `Recorded: ${rows.map((r) => `${r.name} (${r.level})`).join(', ')}.`,
+          `How lessons will be paced:\n${bullets(byLevel.map(([lv, names]) => `${names.join(', ')}: ${DEPTH[lv].pace.toLowerCase()}`))}`,
+          byLevel.some(([lv]) => lv === 'beginner')
+            ? 'Plan a primer ticket (type "primer") for each beginner skill, before the first ticket that uses it, and keep the tickets that use it small.'
+            : '',
+          still.length ? `Still unrated from the research stack: ${still.join(', ')}. Ask about those too.` : 'Next: plan. Tag each ticket with the skills it exercises.',
+        ]);
       },
     },
 
@@ -207,6 +338,8 @@ export function createTools(ctx) {
       name: 'plan',
       description:
         'Break the current request into tickets BEFORE writing code. Use it for any task needing more than ~2 steps; skip it for questions and one-line fixes. ' +
+        'Call research first (how this kind of system is built well) and learner_profile (the user\'s level in each technology) first; the plan is rejected until every skill in the stack has a level. ' +
+        'Add a primer ticket for each skill the learner is a beginner in, before the tickets that use it. ' +
         'Design first: name modules with one responsibility each, define contracts (interfaces, base classes, schemas) before implementations, ' +
         'and order work so each ticket builds on finished ones (foundation → interface → implementation → integration → test). ' +
         'Keep tickets small (S/M) and independently verifiable. The server reviews the design (dependency cycles, oversized tickets, module coupling, missing tests) ' +
@@ -216,6 +349,8 @@ export function createTools(ctx) {
         required: ['goal', 'tickets'],
         properties: {
           goal: { type: 'string', description: "The user's request in one sentence." },
+          stack: { type: 'array', items: { type: 'string' }, description: 'Technologies and skills the build uses. Each needs a learner level (learner_profile).' },
+          research_skipped: { type: 'string', description: 'Only for a small change inside an existing, already-researched design: why no new research was needed.' },
           summary: { type: 'string', description: 'The shape of the solution in 2-4 sentences: the main pieces and how data/control flows between them.' },
           architecture: {
             type: 'object',
@@ -252,7 +387,7 @@ export function createTools(ctx) {
           tickets: { type: 'array', minItems: 1, items: TICKET_SCHEMA },
         },
       },
-      handler: async ({ goal, summary, architecture, tickets } = {}) => {
+      handler: async ({ goal, summary, architecture, tickets, stack, research_skipped } = {}) => {
         const s = store.state();
         const errors = [];
         if (!str(goal)) errors.push('goal is required.');
@@ -260,14 +395,26 @@ export function createTools(ctx) {
         const norm = normalizeTickets(tickets, s);
         errors.push(...norm.errors);
         const arch = cleanArchitecture(architecture);
+        const skills = uniqSkills([...strs(stack), ...norm.tickets.flatMap((t) => t.skills)]);
+        if (!s.pendingResearch.length && !str(research_skipped)) {
+          errors.push(
+            'No research recorded for this plan. Research how this kind of system is built well for this specific use case and record it with research. ' +
+              'Only for a small change inside an already-researched design, pass research_skipped with the reason instead.'
+          );
+        }
+        const missing = unrated(s, skills);
+        if (missing.length) {
+          errors.push(`The learner hasn't rated ${missing.join(', ')}. Ask the user whether they are a beginner, intermediate or advanced in each, then call learner_profile.`);
+        }
         const lint = lintPlan({ state: s, tickets: norm.tickets, modules: arch.modules, isPlan: true });
         errors.push(...lint.errors);
         if (errors.length) return fail(`Plan rejected; nothing was saved. Fix these and call plan again:\n${bullets(errors)}`);
+        if (!skills.length) lint.warnings.push('No stack and no ticket skills, so lessons cannot be paced. List the technologies in stack and tag tickets with skills (update_ticket).');
 
         store.init();
         const planId = `P${s.planSeq + 1}`;
         store.append(
-          { type: 'plan.created', plan: { id: planId, goal: str(goal), summary: str(summary), architecture: arch } },
+          { type: 'plan.created', plan: { id: planId, goal: str(goal), summary: str(summary), architecture: arch, stack: skills, researchSkipped: str(research_skipped) } },
           ...norm.tickets.map((t) => ({ type: 'ticket.created', ticket: { ...t, planId } }))
         );
         const s2 = afterWrite();
@@ -280,6 +427,7 @@ export function createTools(ctx) {
             ? `Live board: ${url}. Tell the user they can watch progress there.`
             : `Board unavailable (${hub.lastError || 'hub disabled'}). Tickets are still tracked in .devstory/events.jsonl.`,
           `Build order:\n${order.map((t, i) => `  ${String(i + 1).padStart(2)}. ${line(t)}${t.dependsOn.length ? `  ← ${t.dependsOn.join(', ')}` : ''}`).join('\n')}`,
+          skills.length ? `Pacing: ${skills.map((n) => `${n} ${levelOf(s2, n) || '?'}`).join(', ')}.` : '',
           lintBlock(lint),
           next ? `Next: start_ticket ${next.id} (${next.title}).` : '',
         ]);
@@ -352,6 +500,8 @@ export function createTools(ctx) {
           t.description ? `Why: ${t.description}` : '',
           t.acceptance.length ? `Done when:\n${bullets(t.acceptance)}` : '',
           warn.length ? bullets(warn, '! ') : '',
+          t.type === 'primer' ? PRIMER_BRIEF : '',
+          paceBrief(s, t),
           'Use log for decisions and problems worth teaching, then complete_ticket.',
         ]);
       },
@@ -479,13 +629,7 @@ export function createTools(ctx) {
         store.append(...events);
         const s2 = afterWrite();
         const t2 = s2.tickets[t.id];
-        const tips = [];
-        const lesson = t2.completion;
-        if ((lesson.narrative || '').length < 160) tips.push('The narrative is thin. Learners get the most from why this piece exists, why it comes now, and how it connects to earlier steps. Call complete_ticket again to amend.');
-        if (!lesson.concepts.some((c) => c.explanation && c.theory && c.example)) tips.push('Teach a key concept with a plain-language definition, the theory behind it, and a worked example. Amend with complete_ticket if needed.');
-        if (!lesson.walkthrough?.length) tips.push('Add a walkthrough that traces a concrete input through the actual code to an observable result.');
-        if (!lesson.highlights.length) tips.push('No highlights. Point at the 1-3 most instructive files or symbols.');
-        if (!lesson.exercise?.success) tips.push('Give the learner a practice task and a way to tell when their solution works.');
+        const tips = storyTips(t2.completion, ticketLevel(s2, t2));
         if (amending) return ok([`Amended the record for ${t.id}.`, tips.length ? `Story tips:\n${bullets(tips)}` : '']);
         const fst = fileStats(t2.files);
         const unlocked = (dependentsMap(s2).get(t.id) || []).map((i) => s2.tickets[i]).filter((x) => isReady(s2, x));
@@ -527,6 +671,7 @@ export function createTools(ctx) {
           type: { type: 'string', enum: TICKET_TYPES },
           estimate: { type: 'string', enum: ['S', 'M', 'L'] },
           concepts: { type: 'array', items: { type: 'string' } },
+          skills: { type: 'array', items: { type: 'string' } },
           depends_on: { type: 'array', items: { type: 'string' } },
         },
       },
@@ -538,6 +683,7 @@ export function createTools(ctx) {
         const changes = {};
         for (const k of ['title', 'description', 'module']) if (args[k] !== undefined) changes[k] = str(args[k]);
         for (const k of ['acceptance', 'concepts']) if (args[k] !== undefined) changes[k] = strs(args[k]);
+        if (args.skills !== undefined) changes.skills = uniqSkills(strs(args.skills));
         if (args.type !== undefined) changes.type = normType(args.type);
         if (args.estimate !== undefined) changes.estimate = normEstimate(args.estimate);
         if (args.depends_on !== undefined) {
@@ -579,7 +725,7 @@ export function createTools(ctx) {
       },
       handler: async ({ ticket_id } = {}) => {
         if (!store.exists()) {
-          return ok(`No devstory plan for ${store.root} yet. For multi-step work: get_playbook (optional), then plan, then start_ticket.`);
+          return ok(`No devstory plan for ${store.root} yet. For multi-step work: research the design, ask the learner's level in each technology (learner_profile), then plan, then start_ticket.`);
         }
         const s = store.state();
         if (ticket_id) {
@@ -608,6 +754,38 @@ export function createTools(ctx) {
   ];
 }
 
+// ---------- pacing ----------
+
+function paceBrief(s, t) {
+  const lv = ticketLevel(s, t);
+  if (!lv) return t.skills.length ? `Pace: the learner hasn't rated ${t.skills.join(', ')}. Ask them, then call learner_profile.` : '';
+  const at = t.skills.filter((n) => levelOf(s, n) === lv);
+  return `Pace: ${LEVEL_LABEL[lv].toLowerCase()} in ${at.join(', ')}. ${DEPTH[lv].brief}`;
+}
+
+/** What a finished lesson is still missing, judged against the learner's level. */
+function storyTips(lesson, level) {
+  const tips = [];
+  const amend = 'Call complete_ticket again to amend.';
+  if (level === 'advanced') {
+    if ((lesson.narrative || '').length < 100) tips.push(`The narrative is thin. Even for an advanced learner, say what you chose, what you rejected and the edge cases that shaped it. ${amend}`);
+    if (!lesson.highlights.length) tips.push('No highlights. Point at the 1-3 most instructive files or symbols.');
+    if (!lesson.exercise?.success) tips.push('Give a stretch exercise (an extension, an edge case or a design question) with a way to check the answer.');
+    return tips;
+  }
+  if ((lesson.narrative || '').length < 160) tips.push(`The narrative is thin. Learners get the most from why this piece exists, why it comes now, and how it connects to earlier steps. ${amend}`);
+  if (level === 'intermediate') {
+    if (!lesson.concepts.some((c) => c.explanation && c.theory)) tips.push(`Explain the key idea and the theory of why it works. ${amend}`);
+  } else if (!lesson.concepts.some((c) => c.explanation && c.theory && c.example)) {
+    tips.push(`Teach a key concept with a plain-language definition, the theory behind it, and a worked example. ${amend}`);
+  }
+  if (!lesson.walkthrough?.length) tips.push('Add a walkthrough that traces a concrete input through the actual code to an observable result.');
+  if (!lesson.highlights.length) tips.push('No highlights. Point at the 1-3 most instructive files or symbols.');
+  if (!lesson.exercise?.success) tips.push('Give the learner a practice task and a way to tell when their solution works.');
+  if (level === 'beginner' && lesson.exercise?.task && !lesson.exercise.hints?.length) tips.push('Add hints to the exercise; a beginner needs a way forward when stuck.');
+  return tips;
+}
+
 // ---------- text views ----------
 
 function relPath(root, p) {
@@ -623,6 +801,9 @@ function relPath(root, p) {
 function overview(s, url) {
   const out = [];
   out.push(`${s.project?.name || 'Project'}${url ? `, board: ${url}` : ''}`);
+  const levels = profileList(s);
+  if (levels.length) out.push(`Learner: ${levels.map((x) => `${x.name} ${x.level}`).join(', ')}. Pace every lesson to these levels.`);
+  if (s.pendingResearch.length) out.push(`Research recorded for the next plan: ${s.pendingResearch.join(', ')}.`);
   const openPlans = s.planOrder.filter((pid) => s.plans[pid].ticketIds.some((id) => !CLOSED.has(s.tickets[id].status)));
   const plans = openPlans.length ? openPlans : s.planOrder.slice(-1);
   for (const pid of plans) {
@@ -650,6 +831,8 @@ function overview(s, url) {
 
 function ticketDetail(s, t) {
   const out = [`${line(t)} (status: ${t.status}${t.statusReason ? `: ${t.statusReason}` : ''}, estimate ${t.estimate}, plan ${t.planId})`];
+  const pace = paceBrief(s, t);
+  if (pace) out.push(pace);
   if (t.description) out.push(`Why: ${t.description}`);
   if (t.acceptance.length) out.push(`Done when:\n${bullets(t.acceptance)}`);
   if (t.dependsOn.length) out.push(`Depends on:\n${bullets(t.dependsOn.map((d) => `${line(s.tickets[d])} (${s.tickets[d].status})`))}`);

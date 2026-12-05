@@ -2,26 +2,33 @@
 // Practice mode hides how each step was done so the reader can try it first.
 
 import { buildStory } from '/shared/story.js';
-import { esc, inline, paras, diff, span, plural, label, ICON, NOTE_LABEL } from '../lib.js';
+import { DEPTH, LEVEL_LABEL } from '/shared/pacing.js';
+import { esc, inline, paras, diff, span, plural, label, paceNote, skillChip, ICON, NOTE_LABEL } from '../lib.js';
+import { orb, orbLabel } from '../orb.js';
+import { cover } from '../art.js';
+import { orbSteps } from '../app.js';
+
+
 
 const bound = new WeakSet();
 
 export function renderStory(el, { s, app, actions }) {
   const story = buildStory(s);
   if (!story.chapters.length) {
-    el.innerHTML = `<div class="empty"><h1>No story yet</h1><p>Each ticket the agent finishes becomes a step here, written so you can follow along and build it yourself.</p></div>`;
+    el.innerHTML = `<div class="empty"><h1>No story yet</h1><p>Each ticket the agent finishes becomes a lesson here, paced to your level, so you can follow along and build it yourself.</p></div>`;
     return;
   }
   const stepOf = new Map();
   for (const ch of story.chapters) for (const x of ch.steps) stepOf.set(x.ticket.id, x.n);
   const st = story.stats;
   const built = story.chapters.flatMap((c) => c.steps).filter((x) => x.done).length;
+  const steps = orbSteps(s);
 
   el.innerHTML = `
     <div class="reader ${app.practice ? 'practice' : ''}">
       <nav class="toc" aria-label="Steps">
         ${story.chapters.map((ch) => `
-          <p class="toc-title">${esc(ch.plan.goal)}</p>
+          <p class="toc-title">Chapter ${ch.index}</p>
           <ol>${ch.steps.map((x) => `
             <li><a href="#step-${x.n}" data-goto="step-${x.n}" class="${x.done ? 'done' : `s-${x.ticket.status}`}"><span class="n">${x.n}</span>${esc(x.ticket.title)}</a></li>`).join('')}
           </ol>`).join('')}
@@ -29,17 +36,21 @@ export function renderStory(el, { s, app, actions }) {
       </nav>
 
       <article class="sheet">
-        <header class="story-head">
-          <div>
+        <header class="story-hero">
+          ${cover(app.route.projectId, { width: 900, height: 420, palette: 3 })}
+          <div class="hero-text">
+            <p class="hero-kicker">Build story</p>
             <h1>How ${esc(story.title)} was built</h1>
-            <p class="muted">${built} of ${plural(st.steps, 'step')} built · ${plural(st.concepts, 'concept')} · ${plural(st.files, 'file')} ${diff(st.added, st.removed)}${st.startedAt && st.lastAt ? ` · ${span(st.startedAt, st.lastAt)}` : ''}</p>
+            <p class="story-stats"><span>${built} of ${st.steps} built</span><span>${plural(st.concepts, 'concept')}</span><span>${plural(st.files, 'file')} ${diff(st.added, st.removed)}</span>${st.startedAt && st.lastAt ? `<span>${span(st.startedAt, st.lastAt)}</span>` : ''}</p>
+            <div class="story-tools">
+              <label class="switch-toggle"><input type="checkbox" data-practice ${app.practice ? 'checked' : ''}><span class="track"></span>Practice mode</label>
+              <a class="btn-sub" href="/api/projects/${app.route.projectId}/story.md" download="${esc(story.title)}-story.md">${ICON.download}Markdown</a>
+            </div>
           </div>
-          <div class="story-tools">
-            <label class="switch-toggle"><input type="checkbox" data-practice ${app.practice ? 'checked' : ''}><span class="track"></span>Practice mode</label>
-            <a class="btn-sub" href="/api/projects/${app.route.projectId}/story.md" download="${esc(story.title)}-story.md">${ICON.download}Markdown</a>
-          </div>
+          <div class="hero-orb">${orb(steps, { size: 150, key: `story:${app.route.projectId}`, label: orbLabel(steps) })}</div>
         </header>
         ${app.practice ? '<p class="hint-bar">Practice mode: each step shows the goal first. Try building it, then reveal how it was done.</p>' : ''}
+        ${levels(story.learner)}
         ${story.chapters.map((ch) => chapter(ch, stepOf, app)).join('')}
         ${glossary(story.glossary)}
       </article>
@@ -76,14 +87,51 @@ export function renderStory(el, { s, app, actions }) {
   });
 }
 
+function levels(list) {
+  if (!list.length) return '';
+  return `
+    <section class="levels" aria-label="Your levels">
+      <h2 class="levels-title">Your levels</h2>
+      <p class="muted small">Every lesson is paced to these.</p>
+      <div class="levels-grid">${list.map((x) => `
+        <div>${skillChip(x.name, x.level)}<small>${LEVEL_LABEL[x.level]}: ${DEPTH[x.level].pace.toLowerCase()}${x.note ? `. ${esc(x.note[0].toUpperCase() + x.note.slice(1))}` : ''}</small></div>`).join('')}
+      </div>
+    </section>`;
+}
+
+function research(r) {
+  return `
+    <div class="research">
+      <h3>Research: how this kind of system is built</h3>
+      ${r.useCase ? `<blockquote class="use-case">${inline(r.useCase)}</blockquote>` : ''}
+      ${r.questions.length ? `<ul class="questions">${r.questions.map((q) => `<li>${inline(q)}</li>`).join('')}</ul>` : ''}
+      ${r.findings.length ? `
+        <h3>What we found</h3>
+        <ol class="findings">${r.findings.map((f) => `
+          <li><span class="topic">${esc(f.topic || 'Finding')}</span>
+            <div>${inline(f.insight)}${f.source ? `<br>${/^https?:\/\//.test(f.source)
+              ? `<a class="source" href="${esc(f.source)}" target="_blank" rel="noopener noreferrer">${esc(f.source.replace(/^https?:\/\/(www\.)?/, ''))}${ICON.out}</a>`
+              : `<span class="source">${esc(f.source)}</span>`}` : ''}</div></li>`).join('')}
+        </ol>` : ''}
+      ${r.options.length ? `
+        <h3>Options weighed</h3>
+        <ul class="options">${r.options.map((o) => `<li><span class="verdict v-${esc(o.verdict)}">${esc(o.verdict)}</span><span><b>${inline(o.name)}</b>${o.why ? ` <span class="why">${inline(o.why)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
+      ${r.recommendation ? `<div class="recommendation"><b>What we’ll build</b><p>${inline(r.recommendation)}</p></div>` : ''}
+    </div>`;
+}
+
 function chapter(ch, stepOf, app) {
   const { plan } = ch;
   const a = plan.architecture;
   return `
     <section class="chapter" id="ch-${ch.index}">
+      <p class="chapter-kicker">Chapter ${ch.index} · ${plural(ch.steps.length, 'step')}</p>
       <h2>${esc(plan.goal)}</h2>
       ${paras(plan.summary)}
-      ${a.style ? `<p><b>Approach:</b> ${inline(a.style)}</p>` : ''}
+      ${ch.stack.length ? `<div class="pacing">${ch.stack.map((x) => skillChip(x.name, x.level)).join('')}</div>` : ''}
+      ${ch.research.map(research).join('')}
+      ${!ch.research.length && plan.researchSkipped ? `<p class="muted small">No new research for this chapter: ${inline(plan.researchSkipped)}</p>` : ''}
+      ${a.style ? `<h3>Approach</h3><p>${inline(a.style)}</p>` : ''}
       ${a.modules.length ? `
         <h3>Modules</h3>
         <ul class="modules">${a.modules.map((m) => `<li><code>${esc(m.name)}</code><span>${inline(m.responsibility)}</span></li>`).join('')}</ul>` : ''}
@@ -118,14 +166,15 @@ function step(x, stepOf, app) {
     </div>` : '';
 
   return `
-    <section class="step ${x.done ? 'done' : ''}" id="step-${x.n}">
+    <section class="step ${x.done ? 'done' : `s-${t.status}`}" id="step-${x.n}">
       <header class="step-head">
         <span class="step-n">${x.n}</span>
         <div>
           <h3>${esc(t.title)}</h3>
-          <div class="step-meta">${label(t.type)}<button class="link" data-open="${t.id}">${t.id}</button>${x.done ? '' : `<span class="muted">${t.status === 'in_progress' ? 'being built now' : t.status === 'blocked' ? 'blocked' : 'not built yet'}</span>`}</div>
+          <div class="step-meta">${label(t.type)}<button class="link" data-open="${t.id}">${t.id}</button>${paceNote(x.level)}${x.done ? '' : `<span class="muted">${t.status === 'in_progress' ? 'being built now' : t.status === 'blocked' ? 'blocked' : 'not built yet'}</span>`}</div>
         </div>
       </header>
+      ${t.type === 'primer' ? `<p class="primer-note">${ICON.lesson}<span>A lesson on ${x.skills.map((k) => `<b>${esc(k.name)}</b>`).join(', ') || 'a new skill'}, before the project first uses it.</span></p>` : ''}
 
       ${x.builtOn.length ? `<div class="chips"><span class="muted small">Builds on</span>${x.builtOn.map(chip).join('')}</div>` : ''}
       ${hidden || !x.done || !(c.narrative && c.walkthrough?.length) ? paras(t.description) : ''}
@@ -139,12 +188,14 @@ function step(x, stepOf, app) {
         </div>` : x.done ? `
         ${c.narrative ? `<div class="narrative">${paras(c.narrative)}</div>` : paras(c.summary)}
         ${x.concepts.length ? `<h4>Concepts</h4><dl class="concepts">${x.concepts.map((k) => `
+          <div class="concept">
           <dt>${esc(k.name)}</dt>
           <dd>
             ${paras(k.explanation)}
             ${k.theory ? `<p class="concept-label">How it works</p>${paras(k.theory)}` : ''}
             ${k.example ? `<p class="concept-label">Worked example</p>${paras(k.example)}` : ''}
-          </dd>`).join('')}</dl>` : ''}
+          </dd>
+          </div>`).join('')}</dl>` : ''}
         ${notes.length ? `<h4>Along the way</h4>${notes.map((n) => `<div class="note n-${n.kind}"><span class="note-kind">${NOTE_LABEL[n.kind] || 'Note'}</span><p>${inline(n.text)}</p></div>`).join('')}` : ''}
         ${highlights.length || code ? `<h4>Code</h4>
           ${highlights.length ? `<ul class="code-notes">${highlights.map((h) => `<li><code>${esc(h.file)}</code>${h.symbol ? ` · <code>${esc(h.symbol)}</code>` : ''}${h.explanation ? ` — ${inline(h.explanation)}` : ''}</li>`).join('')}</ul>` : ''}
@@ -170,10 +221,13 @@ function glossary(items) {
   if (!items.length) return '';
   return `
     <section class="chapter" id="glossary">
+      <p class="chapter-kicker">Glossary · ${plural(items.length, 'concept')}</p>
       <h2>Concepts</h2>
-      <dl class="concepts">${items.map((g) => `
-        <dt>${esc(g.name)} <span class="muted small">${g.steps.map((n) => `<a href="#step-${n}" data-goto="step-${n}">step ${n}</a>`).join(', ')}</span></dt>
-        <dd>${g.explanation ? inline(g.explanation) : ''}</dd>`).join('')}
+      <dl class="concepts glossary">${items.map((g) => `
+        <div class="concept">
+        <dt>${esc(g.name)} <span class="muted small">${g.steps.map((n) => `<a href="#step-${n}" data-goto="step-${n}">step ${n}</a>`).join(' · ')}</span></dt>
+        <dd>${g.explanation ? inline(g.explanation) : ''}</dd>
+        </div>`).join('')}
       </dl>
     </section>`;
 }

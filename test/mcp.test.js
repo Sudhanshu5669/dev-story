@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { mcpClient, tmpDir, TTS_PLAN } from './helpers.js';
+import { mcpClient, tmpDir, TTS_PLAN, TTS_RESEARCH } from './helpers.js';
 
 test('MCP server: full ticket lifecycle over stdio', async () => {
   const project = tmpDir();
@@ -19,7 +19,7 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
 
     const list = await c.request('tools/list', {});
     const names = list.result.tools.map((t) => t.name);
-    for (const n of ['plan', 'add_tickets', 'start_ticket', 'log', 'complete_ticket', 'update_ticket', 'status', 'get_playbook', 'open_board']) {
+    for (const n of ['research', 'learner_profile', 'plan', 'add_tickets', 'start_ticket', 'log', 'complete_ticket', 'update_ticket', 'status', 'open_board']) {
       assert.ok(names.includes(n), `missing tool ${n}`);
     }
 
@@ -33,11 +33,6 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     let r = await c.call('status');
     assert.match(r.text, /No devstory plan/);
     assert.equal(fs.existsSync(path.join(project, '.devstory')), false, 'status must not create a store');
-
-    r = await c.call('get_playbook');
-    assert.match(r.text, /adapter-provider/);
-    r = await c.call('get_playbook', { archetype: 'adapter-provider' });
-    assert.match(r.text, /Build order/);
 
     // A cyclic plan is rejected and nothing is written.
     r = await c.call('plan', {
@@ -55,6 +50,36 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     assert.equal(r.isError, true);
     assert.match(r.text, /unknown "nope"/);
 
+    // Planning needs research first, then a level for every skill in the stack.
+    r = await c.call('plan', TTS_PLAN);
+    assert.equal(r.isError, true);
+    assert.match(r.text, /No research recorded/);
+    assert.match(r.text, /hasn't rated Python, HTTP APIs/);
+    assert.equal(fs.existsSync(path.join(project, '.devstory')), false);
+
+    r = await c.call('research', { use_case: 'x', findings: [], recommendation: '' });
+    assert.equal(r.isError, true);
+    r = await c.call('research', TTS_RESEARCH);
+    assert.equal(r.isError, false, r.text);
+    assert.match(r.text, /Recorded research R1: 2 findings, attached to the next plan/);
+    assert.match(r.text, /1 finding has no source/);
+    assert.match(r.text, /beginner, intermediate or advanced[\s\S]*- Python\n\s+- HTTP APIs/);
+
+    r = await c.call('plan', TTS_PLAN);
+    assert.equal(r.isError, true);
+    assert.doesNotMatch(r.text, /No research recorded/);
+    assert.match(r.text, /hasn't rated Python, HTTP APIs/);
+
+    r = await c.call('learner_profile', { skills: [{ name: 'Python', level: 'wizard' }] });
+    assert.equal(r.isError, true);
+    r = await c.call('learner_profile', { skills: [{ name: 'Python', level: 'beginner' }, { name: 'HTTP APIs', level: 'adv', note: 'built several' }] });
+    assert.equal(r.isError, false, r.text);
+    assert.match(r.text, /Recorded: Python \(beginner\), HTTP APIs \(advanced\)/);
+    assert.match(r.text, /primer/);
+    assert.ok(fs.existsSync(path.join(home, 'learner.json')), 'levels are remembered for later projects');
+    r = await c.call('learner_profile');
+    assert.match(r.text, /Levels for this project:[\s\S]*HTTP APIs: advanced \(built several\)/);
+
     // A good plan.
     r = await c.call('plan', TTS_PLAN);
     assert.equal(r.isError, false, r.text);
@@ -66,6 +91,8 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     assert.match(orderLines[0], /\[foundation\]/);
     assert.match(orderLines[1], /\[interface\]/);
     assert.match(r.text, new RegExp(`Next: start_ticket ${id(1)}`));
+    assert.match(r.text, /Pacing: Python beginner, HTTP APIs advanced/);
+    assert.match(r.text, /beginner in Python, but no primer ticket teaches it/);
 
     r = await c.call('start_ticket', { id: id(3) });
     assert.match(r.text, /dependencies are not done/);
@@ -73,6 +100,7 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     r = await c.call('start_ticket', { id: id(1).toLowerCase(), approach: 'parse env with a schema' });
     assert.equal(r.isError, false);
     assert.match(r.text, /missing keys fail fast/);
+    assert.match(r.text, /Pace: beginner in Python\. Teach from zero/);
     assert.match(r.text, new RegExp(`Also in progress: ${id(3)}`));
 
     r = await c.call('log', { kind: 'decision', text: 'Use a schema validator', alternatives: ['hand-rolled checks'] });
@@ -143,7 +171,10 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     assert.match(r.text, /\[decision\] Use a schema validator/);
 
     const story = fs.readFileSync(path.join(project, '.devstory', 'STORY.md'), 'utf8');
+    assert.match(story, /## Your levels[\s\S]*\| Python \| Beginner \|/);
     assert.match(story, /## Chapter 1/);
+    assert.match(story, /### Research: how this kind of system is built[\s\S]*<https:\/\/elevenlabs\.io\/docs>[\s\S]*ports & adapters: \*\*chosen\*\*/);
+    assert.match(story, /paced for beginner \(teach from zero\)/);
     assert.match(story, /Step 1 · Load provider credentials/);
     assert.match(story, /Try it yourself/);
     assert.match(story, /\*\*How it works\*\*[\s\S]*Python checks for missing methods/);
@@ -166,7 +197,8 @@ test('MCP server: parallel tool calls never allocate the same ticket id', async 
   const c = mcpClient(project, home);
   try {
     await c.request('initialize', { protocolVersion: '2025-06-18' });
-    await c.call('plan', { goal: 'g', tickets: [{ title: 'first', acceptance: ['x'] }] });
+    const planned = await c.call('plan', { goal: 'g', research_skipped: 'test fixture', tickets: [{ title: 'first', acceptance: ['x'] }] });
+    assert.equal(planned.isError, false, planned.text);
     const results = await Promise.all(
       Array.from({ length: 5 }, (_, i) => c.call('add_tickets', { reason: 'parallel', tickets: [{ title: `extra ${i}`, acceptance: ['x'] }] }))
     );

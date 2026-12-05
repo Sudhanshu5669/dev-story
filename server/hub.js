@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { reduce, progress, activeTicket } from '../shared/reducer.js';
+import { reduce, progress, activeTicket, buildOrder, columnOf } from '../shared/reducer.js';
 import { buildStory, storyToMarkdown } from '../shared/story.js';
 import { parseLines } from './store.js';
 import { health } from './hub-client.js';
@@ -31,7 +31,7 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
     const entry = {
       id, root,
       file: path.join(root, STORE_DIR, EVENTS_FILE),
-      events: [], offset: 0, clients: new Set(), watcher: null, cache: null,
+      events: [], offset: 0, head: null, clients: new Set(), watcher: null, cache: null,
     };
     projects.set(id, entry);
     refresh(entry);
@@ -57,21 +57,24 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
     } catch {
       return;
     }
-    if (size < entry.offset) {
-      // the log was rewritten: start over
-      entry.events = [];
-      entry.offset = 0;
-      entry.cache = null;
-      broadcast(entry, 'reset', {});
-    }
-    if (size === entry.offset) return;
     const fd = fs.openSync(entry.file, 'r');
     try {
+      // The log was replaced (e.g. the demo re-seeded) if it shrank or its first line changed. The first line is
+      // project.init with a unique id, so a new file larger than the old one is still caught. Start over.
+      if (entry.offset && (size < entry.offset || !sameHead(fd, entry.head))) {
+        entry.events = [];
+        entry.offset = 0;
+        entry.head = null;
+        entry.cache = null;
+        broadcast(entry, 'reset', {});
+      }
+      if (size === entry.offset) return;
       const buf = Buffer.alloc(size - entry.offset);
       fs.readSync(fd, buf, 0, buf.length, entry.offset);
       const end = buf.lastIndexOf(0x0a);
       if (end < 0) return; // no complete line yet
       const fresh = parseLines(buf.subarray(0, end + 1).toString('utf8'));
+      if (!entry.offset) entry.head = Buffer.from(buf.subarray(0, buf.indexOf(0x0a) + 1));
       entry.offset += end + 1;
       if (!fresh.length) return;
       const from = entry.events.length;
@@ -82,6 +85,13 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
     } finally {
       fs.closeSync(fd);
     }
+  }
+
+  function sameHead(fd, head) {
+    if (!head) return true;
+    const buf = Buffer.alloc(head.length);
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.equals(head);
   }
 
   function stateOf(entry) {
@@ -122,6 +132,9 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
       active: a ? { id: a.id, title: a.title } : null,
       lastTs: s.lastTs,
       goal: s.planOrder.length ? s.plans[s.planOrder[s.planOrder.length - 1]].goal : '',
+      // one entry per step in build order: the home page draws the project's build orb from it
+      steps: buildOrder(s).map((id) => s.tickets[id]).filter((t) => t.status !== 'cancelled').map((t) => columnOf(s, t)),
+      skills: Object.values(s.learner.skills).map((x) => ({ name: x.name, level: x.level })),
     };
   }
 

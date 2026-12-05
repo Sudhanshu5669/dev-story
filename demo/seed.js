@@ -15,9 +15,45 @@ function script() {
 
   at(0, { type: 'session.started', source: 'startup' });
   at(1, {
+    type: 'research.recorded',
+    research: {
+      id: 'R1',
+      useCase: 'A phone voicebot that speaks its replies. Callers notice silence above roughly half a second, so audio has to start playing fast; the team wants to switch between ElevenLabs and Azure without touching the bot.',
+      questions: [
+        'Do the vendors stream audio, and how early does the first chunk arrive?',
+        'What audio format does each vendor return, and what does the phone line need?',
+        'How do production voice systems keep vendor code out of the conversation logic?',
+        'Which failures (rate limits, timeouts, bad keys) need different handling?',
+      ],
+      findings: [
+        { topic: 'Latency', insight: 'Both vendors offer streaming endpoints that return audio in chunks while the rest is still being generated. Time to first chunk, not total synthesis time, is what a caller hears, so the contract must be a stream.', source: 'https://elevenlabs.io/docs/api-reference/streaming' },
+        { topic: 'Formats', insight: 'ElevenLabs streams MP3 by default; Azure can return raw PCM. Telephony wants 16 kHz mono PCM, so decoding is a separate stage that some providers need and others skip.', source: 'https://learn.microsoft.com/azure/ai-services/speech-service/rest-text-to-speech' },
+        { topic: 'Structure', insight: 'Voice pipelines such as Pipecat put each vendor behind a small service interface and pass audio frames between stages, which keeps vendor swaps to configuration.', source: 'https://github.com/pipecat-ai/pipecat' },
+        { topic: 'Failures', insight: '429 and 5xx responses are transient and worth retrying with backoff and jitter; 401 and 400 are not, and retrying them only delays the error.', source: 'https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/' },
+      ],
+      options: [
+        { name: 'Ports and adapters: one TTSProvider contract, one adapter per vendor', verdict: 'chosen', why: 'Two vendors today, a fake for tests, and room for a third without touching callers.' },
+        { name: 'Call each vendor SDK directly from the bot', verdict: 'rejected', why: 'Vendor types leak into conversation code, and switching vendors becomes a rewrite.' },
+        { name: 'A full media pipeline framework', verdict: 'later', why: 'Worth it once speech-to-text and interruption handling arrive; heavy for one stage.' },
+      ],
+      recommendation: 'A streaming TTSProvider contract with an adapter per vendor, a shared HTTP client for retries and error mapping, a registry chosen by config, and contract tests that every adapter must pass.',
+      stack: ['Python', 'async Python', 'HTTP APIs', 'pytest'],
+    },
+  });
+  at(2, {
+    type: 'learner.profile',
+    skills: [
+      { name: 'Python', level: 'intermediate' },
+      { name: 'async Python', level: 'beginner', note: 'has seen async/await, never written it' },
+      { name: 'HTTP APIs', level: 'advanced' },
+      { name: 'pytest', level: 'intermediate' },
+    ],
+  });
+  at(1, {
     type: 'plan.created',
     plan: {
       id: 'P1',
+      stack: ['Python', 'async Python', 'HTTP APIs', 'pytest'],
       goal: 'Connect a voicebot to ElevenLabs and Azure for text-to-speech',
       summary:
         'A voicebot turns written text into sound using text-to-speech (TTS). ElevenLabs and Azure offer this service, but they expect different requests and return sound in different forms. We give the bot one set of methods to call, then write an adapter for each service to translate those calls. The bot can start playback as pieces of sound arrive. We also build an offline fake that returns silence so we can test the same path without paying for a service.',
@@ -84,7 +120,17 @@ function script() {
     T('VOI-10', 'Guide: adding a new TTS provider', 'docs', 'tts',
       'Written last because the contract, registry and contract tests together define the checklist.',
       ['Step-by-step checklist in docs/providers.md'], ['VOI-7', 'VOI-8'], [], 'S'),
+    T('VOI-12', 'Primer: async Python, from await to async iterators', 'primer', '',
+      'The adapters stream audio with async code, which is new to you. This lesson comes before the first ticket that uses it: what the event loop does, how await hands control back, and how async for consumes a stream.',
+      ['You can explain what await does in one sentence', 'A toy async generator yields three values with a delay and you can consume it'], [], ['event loop', 'coroutines', 'async iterators'], 'S'),
   ];
+  const SKILLS = {
+    'VOI-1': ['Python'], 'VOI-2': ['Python', 'async Python'], 'VOI-3': ['async Python', 'HTTP APIs'],
+    'VOI-4': ['async Python', 'HTTP APIs'], 'VOI-5': ['async Python', 'HTTP APIs'], 'VOI-6': ['Python'],
+    'VOI-7': ['Python'], 'VOI-8': ['pytest'], 'VOI-9': ['Python'], 'VOI-10': [], 'VOI-12': ['async Python'],
+  };
+  for (const t of tickets) t.ticket.skills = SKILLS[t.ticket.id] || [];
+  for (const id of ['VOI-2', 'VOI-3', 'VOI-4', 'VOI-5']) tickets.find((t) => t.ticket.id === id).ticket.dependsOn.push('VOI-12');
   tickets.forEach((t, i) => at(i === 0 ? 1 : 0.15, t));
 
   // VOI-1 config
@@ -145,6 +191,46 @@ def test_secrets_are_masked():
       ],
       verify: 'pytest tests/test_config.py',
       exercise: { task: 'Add a setting named TTS_TIMEOUT_SECONDS for the maximum time a request may wait.', success: 'Leaving it unset gives 10 seconds, setting it to "2.5" gives 2.5 seconds, and values such as "abc" or "0" raise ConfigError.', hints: ['Read and convert the value in from_env.', 'Python’s float() converts numeric text and raises ValueError on "abc".'] },
+    },
+  });
+
+  // VOI-12 primer: taught before the first ticket that writes async code
+  at(2, { type: 'ticket.started', ticketId: 'VOI-12', approach: 'A ten-line script with a fake slow source, run with asyncio.run, before touching the project.' });
+  touch(3, 'scratch/async_primer.py', 24, 0, `import asyncio
+
+
+async def slow_numbers():
+    """An async generator: yields a value, then lets other work run while it waits."""
+    for n in (1, 2, 3):
+        await asyncio.sleep(0.1)  # hand control back to the event loop for 100 ms
+        yield n
+
+
+async def main():
+    async for n in slow_numbers():  # each step waits for the next value without blocking
+        print("got", n)
+
+
+asyncio.run(main())`, { created: true });
+  at(1, {
+    type: 'ticket.completed', ticketId: 'VOI-12',
+    completion: {
+      summary: 'You can read and write the async code the adapters are built from.',
+      narrative: 'A voicebot spends most of its time waiting: for the network, for the vendor, for the caller. Ordinary Python waits by stopping everything. Async Python waits politely: while one task is waiting for bytes, another can run.\n\nThe adapters we are about to write receive audio a piece at a time and pass each piece on as soon as it arrives. That is exactly what an async iterator does, so this lesson builds one by hand before we rely on it.',
+      concepts: [
+        { name: 'Event loop', explanation: 'The scheduler that runs async tasks, one at a time, switching whenever a task waits.', theory: 'Only one task runs at any moment. When a task reaches await on something slow, it pauses and the loop runs another ready task. That is why async code is fast for waiting-heavy work like network calls, and no faster for heavy computation.', example: 'Two downloads that each wait 1 second for the network finish in about 1 second together, because the loop runs the second while the first waits. Two CPU-heavy loops still take 2 seconds.' },
+        { name: 'await', explanation: 'Pause this task until the result is ready, and let others run meanwhile.', theory: 'await only works on awaitables such as coroutines and futures. Forgetting it gives you a coroutine object instead of a result, which is the most common async bug.', example: 'value = await fetch() gives you the data. value = fetch() without await gives you a coroutine object, and fetch never runs.' },
+        { name: 'Async iterator', explanation: 'A stream you read with async for, where getting each next item may involve waiting.', theory: 'An async generator is a function with both async def and yield. Each yield hands one item to the consumer; each await inside lets the loop do other work until the next item is ready.', example: 'slow_numbers() yields 1, 2 and 3 with 100 ms between them. async for prints each one as it arrives instead of waiting 300 ms for all of them.' },
+      ],
+      walkthrough: [
+        'asyncio.run(main()) starts the event loop and runs main until it finishes.',
+        'async for asks slow_numbers for its first item; it reaches await asyncio.sleep(0.1) and pauses.',
+        'After 100 ms the loop resumes it, it yields 1, and main prints "got 1". This repeats for 2 and 3, then the generator ends and so does the loop.',
+        'Edge case: calling slow_numbers() without async for creates the generator but runs none of it, so nothing prints.',
+      ],
+      highlights: [{ file: 'scratch/async_primer.py', symbol: 'slow_numbers', explanation: 'The same shape as every TTS provider’s stream(): async def plus yield.' }],
+      verify: 'python scratch/async_primer.py prints "got 1", "got 2", "got 3", about 100 ms apart.',
+      exercise: { task: 'Write an async generator that yields the words of a sentence 50 ms apart, and print them with async for.', success: '"hello async world" prints three lines, about 50 ms apart.', hints: ['Start from slow_numbers and loop over sentence.split().', 'Change the sleep to 0.05.'] },
     },
   });
 
@@ -322,7 +408,7 @@ def raise_for_status(resp):
       reason: 'ElevenLabs streams MP3, but AudioChunk promises 16 kHz PCM',
     },
   });
-  at(0.3, { type: 'ticket.updated', ticketId: 'VOI-4', changes: { dependsOn: ['VOI-1', 'VOI-2', 'VOI-3', 'VOI-11'] } });
+  at(0.3, { type: 'ticket.updated', ticketId: 'VOI-4', changes: { dependsOn: ['VOI-1', 'VOI-2', 'VOI-3', 'VOI-11', 'VOI-12'] } });
   at(1, { type: 'ticket.started', ticketId: 'VOI-11', approach: 'Wrap an ffmpeg subprocess fed through stdin; read PCM from stdout without blocking the event loop.' });
   touch(4, 'voicebot/audio/transcode.py', 71, 0, `class StreamingMp3Decoder:
     """Feed MP3 bytes as they arrive; get 16 kHz mono PCM back."""

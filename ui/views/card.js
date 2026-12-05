@@ -1,7 +1,8 @@
-// Card modal: everything about one ticket, Trello card-back style.
+// Card modal: everything about one ticket. The header's heat field takes the ticket's temperature.
 
 import { columnOf, dependentsMap, fileStats } from '/shared/reducer.js';
-import { esc, inline, paras, clock, diff, span, label, ICON, LIST_LABEL, NOTE_LABEL } from '../lib.js';
+import { levelOf, ticketLevel } from '/shared/pacing.js';
+import { esc, inline, paras, clock, diff, span, label, paceNote, skillChip, statusIcon, ICON, LIST_LABEL, NOTE_LABEL } from '../lib.js';
 
 const HISTORY = { created: 'Created', started: 'Started', updated: 'Edited', done: 'Completed', amended: 'Record updated', blocked: 'Blocked', cancelled: 'Cancelled', todo: 'Reopened' };
 
@@ -10,7 +11,7 @@ export function renderCard(el, { s, app }) {
   if (!t) {
     el.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Ticket">
       <button class="modal-close" aria-label="Close">${ICON.close}</button>
-      <p class="muted">This ticket doesn’t exist yet at this point in the replay.</p></div>`;
+      <div class="m-grid"><p class="muted">This ticket doesn’t exist yet at this point in the replay.</p></div></div>`;
     return;
   }
   const col = columnOf(s, t);
@@ -21,14 +22,15 @@ export function renderCard(el, { s, app }) {
   const total = t.acceptance.length;
   const seen = new Set();
   const concepts = [...(c.concepts || []).map((k) => k.name), ...t.concepts].filter((k) => !seen.has(k.toLowerCase()) && seen.add(k.toLowerCase()));
+  const level = ticketLevel(s, t);
 
   el.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
       <button class="modal-close" aria-label="Close">${ICON.close}</button>
       <header class="m-head">
-        <div class="labels">${label(t.type)}</div>
+        <p class="m-status">${statusIcon(t.status === 'cancelled' ? 'backlog' : col)}<span>${t.status === 'cancelled' ? 'Cancelled' : LIST_LABEL[col]}</span><span class="m-id">${t.id}</span>${t.module ? `<span>${esc(t.module)}</span>` : ''}</p>
         <h2 id="m-title">${esc(t.title)}</h2>
-        <p class="m-sub">in list <b>${t.status === 'cancelled' ? 'Cancelled' : LIST_LABEL[col]}</b> · ${t.id}${t.module ? ` · ${esc(t.module)}` : ''}</p>
+        <div class="m-sub">${label(t.type)}${level ? paceNote(level) : ''}</div>
       </header>
 
       <div class="m-grid">
@@ -36,7 +38,7 @@ export function renderCard(el, { s, app }) {
           ${t.status === 'blocked' && t.statusReason ? `<div class="alert red"><b>Blocked:</b> ${inline(t.statusReason)}</div>` : ''}
           ${t.reason ? `<div class="alert blue"><b>Added during the build:</b> ${inline(t.reason)}</div>` : ''}
 
-          ${t.description ? `<section><h3>Description</h3>${paras(t.description)}</section>` : ''}
+          ${t.description ? `<section><h3>Why this step</h3>${paras(t.description)}</section>` : ''}
 
           ${total ? `
             <section>
@@ -66,6 +68,7 @@ export function renderCard(el, { s, app }) {
         </div>
 
         <aside class="m-side">
+          ${t.skills.length ? `<h4>Skills</h4><div class="skills-list">${t.skills.map((n) => skillChip(n, levelOf(s, n))).join('')}</div>` : ''}
           ${t.dependsOn.length ? `<h4>Needs</h4>${mini(s, t.dependsOn)}` : ''}
           ${unlocks.length ? `<h4>Unlocks</h4>${mini(s, unlocks)}` : ''}
           ${f.count ? `<h4>Files ${diff(f.added, f.removed)}</h4><ul class="files">${Object.values(t.files).map((x) => `<li title="${esc(x.path)}"><span>${esc(x.path.split('/').pop())}</span>${diff(x.added, x.removed)}</li>`).join('')}</ul>` : ''}
@@ -83,6 +86,6 @@ function mini(s, ids) {
     const x = s.tickets[id];
     if (!x) return '';
     const col = columnOf(s, x);
-    return `<li><button data-open="${x.id}"><i class="st st-${col}" title="${LIST_LABEL[col]}"></i>${esc(x.title)}</button></li>`;
+    return `<li><button data-open="${x.id}">${statusIcon(col)}<span>${esc(x.title)}</span></button></li>`;
   }).join('')}</ul>`;
 }

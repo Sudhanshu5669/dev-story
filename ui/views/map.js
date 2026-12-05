@@ -3,10 +3,10 @@
 
 import { depths } from '/shared/graph.js';
 import { buildOrder, columnOf } from '/shared/reducer.js';
-import { esc, label, LIST_LABEL } from '../lib.js';
+import { esc, label, statusIcon, LIST_LABEL } from '../lib.js';
 import { state } from '../app.js';
 
-const W = 216, H = 80, GX = 88, GY = 14, PAD = 24;
+const W = 220, H = 82, GX = 92, GY = 16, PAD = 28;
 const bound = new WeakSet();
 
 export function renderMap(el, { s, app }) {
@@ -83,10 +83,12 @@ export function renderMap(el, { s, app }) {
   });
 
   el.innerHTML = `
-    <div class="board-bar">
-      <h1>Dependencies</h1>
-      <p class="bar-note">Left to right is build order. Hover a ticket to trace what it needs and unlocks.</p>
-    </div>
+    <header class="board-bar">
+      <div class="bar-text">
+        <h1>Dependencies</h1>
+        <p class="bar-meta">${cols.length} build layers. Left to right is build order; hover or focus a ticket to trace what it needs and what it unlocks.</p>
+      </div>
+    </header>
     <div class="map-wrap">
       <div class="map-inner" style="width:${width}px;height:${height}px">
         <svg width="${width}" height="${height}" aria-hidden="true">${edges.join('')}</svg>
@@ -94,14 +96,14 @@ export function renderMap(el, { s, app }) {
           const t = s.tickets[id];
           const { x, y } = xy(id);
           const col = columnOf(s, t);
-          return `<button class="node" data-node="${id}" data-open="${id}" style="left:${x}px;top:${y}px;width:${W}px;height:${H}px">
-            <span class="node-top">${label(t.type)}<i class="st st-${col}" title="${LIST_LABEL[col]}"></i></span>
+          return `<button class="node n-${col}" data-node="${id}" data-open="${id}" style="left:${x}px;top:${y}px;width:${W}px;height:${H}px;--d:${depth.get(id)}">
+            <span class="node-top">${label(t.type)}${statusIcon(col)}</span>
             <span class="node-title">${esc(t.title)}</span>
           </button>`;
         }).join('')}
       </div>
     </div>
-    <ul class="legend">${['backlog', 'ready', 'in_progress', 'blocked', 'done'].map((c) => `<li><i class="st st-${c}"></i>${LIST_LABEL[c]}</li>`).join('')}</ul>`;
+    <ul class="legend">${['backlog', 'ready', 'in_progress', 'blocked', 'done'].map((c) => `<li>${statusIcon(c)}${LIST_LABEL[c]}</li>`).join('')}</ul>`;
 
   if (bound.has(el)) return;
   bound.add(el);

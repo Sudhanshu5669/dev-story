@@ -151,3 +151,13 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ```
+
+## Bodoni Moda
+
+`ui/vendor/bodoni-moda.woff2`, the Latin subset of Bodoni Moda Variable from `@fontsource-variable/bodoni-moda` v5.3.0 (https://github.com/indestructible-type/Bodoni).
+Copyright 2020 The Bodoni Moda Project Authors. Licensed under the SIL Open Font License, Version 1.1 (full text above, under Inter).
+
+## Geist Mono
+
+`ui/vendor/geist-mono.woff2`, the Latin subset of Geist Mono Variable from `@fontsource-variable/geist-mono` v5.3.0 (https://github.com/vercel/geist-font).
+Copyright 2024 The Geist Project Authors. Licensed under the SIL Open Font License, Version 1.1 (full text above, under Inter).

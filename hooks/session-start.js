@@ -22,7 +22,7 @@ guard(async () => {
     const done = Object.values(s.tickets).filter((t) => t.status === 'done').length;
     lines.push(
       `devstory: this project has a recorded build story (${done} steps, .devstory/STORY.md, board ${url}). ` +
-        'For new multi-step work, call the devstory plan tool; it becomes the next chapter.'
+        "For new multi-step work: research the design (research tool), ask the user's level in any new technology (learner_profile), then plan; it becomes the next chapter."
     );
   } else {
     const active = activeTicket(s);

@@ -2,8 +2,9 @@
 // The browser folds the same event log with the same reducer as the server,
 // so replaying history is just folding fewer events.
 
-import { reduce, progress, activeTicket } from '/shared/reducer.js';
-import { esc, clock, ICON } from './lib.js';
+import { reduce, progress, activeTicket, buildOrder, columnOf } from '/shared/reducer.js';
+import { esc, clock, ICON, reducedMotion } from './lib.js';
+import { orb, orbLabel } from './orb.js';
 import { renderBoard } from './views/board.js';
 import { renderStory } from './views/story.js';
 import { renderMap } from './views/map.js';
@@ -58,7 +59,21 @@ function parseRoute() {
 export function navigate(path) {
   if (path === location.pathname) return;
   history.pushState(null, '', path);
-  onRoute();
+  transition(onRoute);
+}
+
+/** Cross-fade between views (and slide the tab underline) where the browser supports view transitions. */
+function transition(update) {
+  if (!document.startViewTransition || reducedMotion()) return update();
+  document.startViewTransition(update);
+}
+
+/** The board column of every step in build order: what the build orb draws. */
+export function orbSteps(s, planId = null) {
+  return buildOrder(s)
+    .map((id) => s.tickets[id])
+    .filter((t) => t.status !== 'cancelled' && (!planId || t.planId === planId))
+    .map((t) => columnOf(s, t));
 }
 
 async function onRoute() {
@@ -252,9 +267,10 @@ function renderTop() {
   const name = s?.project?.name || app.projects.find((x) => x.id === projectId)?.name || '';
   const others = app.projects.filter((x) => x.id !== projectId);
   document.title = name ? `${name} · devstory` : 'devstory';
+  const steps = s ? orbSteps(s) : [];
   els.top.innerHTML = `
-    <a class="logo" href="/" data-nav>${ICON.logo}<span>devstory</span></a>
-    ${projectId ? `
+    <a class="logo" href="/" data-nav aria-label="devstory: all boards">${orb(steps.length ? steps : ['done', 'done', 'in_progress', 'ready', 'backlog', 'backlog'], { size: 26 })}<span>devstory</span></a>
+    ${projectId ? `<span class="crumb" aria-hidden="true">/</span>
       <details class="switch">
         <summary><span>${esc(name || 'Unknown project')}</span>${ICON.chevron}</summary>
         <div class="menu">
@@ -266,7 +282,7 @@ function renderTop() {
         ${VIEWS.map((v) => `<a href="/p/${projectId}${v === 'board' ? '' : `/${v}`}" data-nav ${v === view ? 'aria-current="page"' : ''}>${VIEW_LABEL[v]}</a>`).join('')}
       </nav>
       <div class="top-right">
-        ${p && p.total ? `<span class="done-count" title="Tickets done">${p.done} of ${p.total - p.cancelled} done<span class="mini-bar"><b style="width:${p.pct}%"></b></span></span>` : ''}
+        ${p && p.total ? `<span class="done-count" title="${orbLabel(steps)}">${p.done} of ${p.total - p.cancelled} done</span>` : ''}
         ${app.events.length > 2 && !app.replay ? `<button class="top-btn" data-replay="open">${ICON.replay}Replay</button>` : ''}
         <span class="status ${app.cursor !== null ? 'paused' : app.conn}">${app.cursor !== null ? 'Replaying' : app.conn === 'live' ? 'Live' : app.conn === 'offline' ? 'Offline' : 'Connecting'}</span>
       </div>` : ''}`;

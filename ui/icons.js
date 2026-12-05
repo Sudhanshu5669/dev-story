@@ -2,6 +2,8 @@
 // Generated from the package SVGs; only the icons the UI uses.
 
 const PATHS = {
+  arrowUpRight: "<path d=\"M7 7h10v10\" /><path d=\"M7 17 17 7\" />",
+  bookOpen: "<path d=\"M12 7v14\" /><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\" />",
   check: "<path d=\"M20 6 9 17l-5-5\" />",
   chevronDown: "<path d=\"m6 9 6 6 6-6\" />",
   circleAlert: "<circle cx=\"12\" cy=\"12\" r=\"10\" /><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\" /><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\" />",
