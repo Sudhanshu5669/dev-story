@@ -1,9 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- Listed on the official MCP Registry as `io.github.Sudhanshu5669/devstory`. The registry name is
+  case-sensitive and must match the GitHub username exactly. No code changes.
+
 ## 0.2.1
 
-- Listed on the official MCP Registry as `io.github.sudhanshu5669/devstory` (adds `mcpName` to
-  `package.json` and a `server.json`). No code changes.
+- Added `mcpName` to `package.json` and a `server.json` for the MCP Registry. No code changes.
 
 ## 0.2.0
 
