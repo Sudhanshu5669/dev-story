@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Listed on the official MCP Registry as `io.github.sudhanshu5669/devstory` (adds `mcpName` to
+  `package.json` and a `server.json`). No code changes.
+
 ## 0.2.0
 
 The first release published to npm, as `@sudhanshu5669/devstory`.

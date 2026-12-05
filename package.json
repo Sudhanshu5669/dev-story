@@ -1,6 +1,7 @@
 {
   "name": "@sudhanshu5669/devstory",
-  "version": "0.2.0",
+  "version": "0.2.1",
+  "mcpName": "io.github.sudhanshu5669/devstory",
   "description": "A planning and learning layer for coding agents: work becomes tickets on a live board, and the tickets become the story of how the project was built.",
   "type": "module",
   "files": [
