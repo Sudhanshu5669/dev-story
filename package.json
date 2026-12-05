@@ -1,8 +1,23 @@
 {
-  "name": "devstory",
-  "version": "0.1.0",
+  "name": "@sudhanshu5669/devstory",
+  "version": "0.2.0",
   "description": "A planning and learning layer for coding agents: work becomes tickets on a live board, and the tickets become the story of how the project was built.",
   "type": "module",
+  "files": [
+    ".claude-plugin/",
+    "bin/",
+    "commands/",
+    "demo/",
+    "hooks/",
+    "server/",
+    "shared/",
+    "skills/",
+    "ui/",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "devstory": "bin/devstory.js"
   },

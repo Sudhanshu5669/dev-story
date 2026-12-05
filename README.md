@@ -8,6 +8,12 @@ build the project yourself, from setup to the last test.
 
 Works with Claude Code, OpenAI Codex, Google Antigravity, Gemini CLI, Cursor and any other MCP client.
 
+[![npm](https://img.shields.io/npm/v/@sudhanshu5669/devstory)](https://www.npmjs.com/package/@sudhanshu5669/devstory)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![node >= 18.17](https://img.shields.io/badge/node-%3E%3D18.17-brightgreen)
+
+![The devstory board: tickets moving from Waiting to Done while the agent builds](docs/board.png)
+
 ```
  agent ──MCP──▶ devstory server ──append──▶ .devstory/events.jsonl ◀──watch── hub ──SSE──▶ browser
    │                                                ▲                                     board · story
@@ -47,12 +53,12 @@ Works with Claude Code, OpenAI Codex, Google Antigravity, Gemini CLI, Cursor and
 ## Try it first (no agent needed)
 
 ```bash
-git clone https://github.com/Sudhanshu5669/dev-story && cd dev-story
-node bin/devstory.js demo --live   # replays a sample build (a voicebot TTS adapter layer) in real time
-node bin/devstory.js demo          # the same project, written instantly
+npx @sudhanshu5669/devstory demo --live   # replays a sample build (a voicebot TTS adapter layer) in real time
+npx @sudhanshu5669/devstory demo          # the same project, written instantly
 ```
 
-Requires Node 18.17+. No dependencies, no `npm install`.
+Requires Node 18.17+. No dependencies. To keep the `devstory` command around, install it globally:
+`npm install -g @sudhanshu5669/devstory`.
 
 ## Install in Claude Code (global)
 
@@ -60,7 +66,7 @@ From inside Claude Code:
 
 ```
 /plugin marketplace add Sudhanshu5669/dev-story
-/plugin install devstory@devstory-local
+/plugin install devstory@devstory
 ```
 
 Restart Claude Code. The plugin brings the MCP server (tools), the `devstory` skill, the
@@ -76,8 +82,8 @@ For a one-off session without installing, clone the repo and run `claude --plugi
 The core is a plain stdio MCP server, so any agent that speaks MCP can use it. Two steps:
 
 ```bash
-node bin/devstory.js setup codex --write     # or: antigravity, gemini, cursor, other (omit --write to just print the config)
-cd your-project && node /path/to/devstory/bin/devstory.js init --agent codex
+npx @sudhanshu5669/devstory setup codex --write   # or: antigravity, gemini, cursor, other (omit --write to just print the config)
+cd your-project && npx @sudhanshu5669/devstory init --agent codex
 ```
 
 `setup` registers the MCP server in the agent's config (`~/.codex/config.toml`,
@@ -86,7 +92,7 @@ cd your-project && node /path/to/devstory/bin/devstory.js init --agent codex
 `AGENTS.md`, `.agent/rules/devstory.md`, `GEMINI.md` or `.cursor/rules/devstory.mdc`. It keeps
 anything else in those files and refreshes its own section when re-run.
 
-For any other client, point it at `node /absolute/path/to/devstory/bin/devstory.js mcp` and its rules at `AGENTS.md`.
+For any other client, point it at `npx -y @sudhanshu5669/devstory mcp` and its rules at `AGENTS.md`.
 Without hooks, file edits aren't captured automatically; the agent lists them in `complete_ticket.files` instead.
 
 ## The agent's tools
@@ -141,7 +147,15 @@ demo/             sample project
 test/             node --test suites
 ```
 
-Run the tests with `npm test`.
+## Development
+
+```bash
+git clone https://github.com/Sudhanshu5669/dev-story && cd dev-story
+npm test                 # node --test, no dependencies
+claude --plugin-dir .    # try the plugin in Claude Code without installing
+```
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 

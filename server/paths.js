@@ -5,7 +5,9 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const VERSION = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8')).version;
+const PKG = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8'));
+export const PKG_NAME = PKG.name;
+export const VERSION = PKG.version;
 export const DEFAULT_PORT = 4747;
 export const STORE_DIR = '.devstory';
 export const EVENTS_FILE = 'events.jsonl';

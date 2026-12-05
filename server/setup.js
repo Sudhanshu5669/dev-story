@@ -6,9 +6,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PKG_ROOT } from './paths.js';
+import { PKG_NAME, PKG_ROOT } from './paths.js';
 
 const BIN = path.join(PKG_ROOT, 'bin', 'devstory.js').replace(/\\/g, '/');
+// Under npx the package sits in a cache npm may clear, so point agent configs at npx, not that path.
+const VIA_NPX = /[\\/]_npx[\\/]/.test(PKG_ROOT);
+const SERVER = VIA_NPX ? { command: 'npx', args: ['-y', PKG_NAME, 'mcp'] } : { command: 'node', args: [BIN, 'mcp'] };
+const SERVER_CLI = [SERVER.command, ...SERVER.args.map((a) => (a === BIN ? `"${a}"` : a))].join(' ');
 const START = '<!-- devstory:start -->';
 const END = '<!-- devstory:end -->';
 const homeDir = () => os.homedir();
@@ -20,14 +24,14 @@ export const AGENTS = {
     note: () =>
       'Install the plugin (MCP server, skill, hooks and commands in one):\n' +
       '  /plugin marketplace add Sudhanshu5669/dev-story\n' +
-      '  /plugin install devstory@devstory-local\n' +
-      `Or register only the MCP server:\n  claude mcp add devstory -- node "${BIN}" mcp`,
+      '  /plugin install devstory@devstory\n' +
+      `Or register only the MCP server:\n  claude mcp add devstory -- ${SERVER_CLI}`,
     instructions: null, // the plugin ships the skill
   },
   codex: {
     name: 'OpenAI Codex (CLI and IDE extension)',
     config: () => ({ file: path.join(homeDir(), '.codex', 'config.toml'), format: 'toml' }),
-    note: () => `Or run: codex mcp add devstory -- node "${BIN}" mcp`,
+    note: () => `Or run: codex mcp add devstory -- ${SERVER_CLI}`,
     instructions: ['AGENTS.md'],
   },
   antigravity: {
@@ -56,8 +60,9 @@ export const AGENTS = {
   },
 };
 
-const jsonEntry = () => ({ command: 'node', args: [BIN, 'mcp'] });
-const tomlEntry = () => `[mcp_servers.devstory]\ncommand = "node"\nargs = [${JSON.stringify(BIN)}, "mcp"]\n`;
+const jsonEntry = () => ({ command: SERVER.command, args: [...SERVER.args] });
+const tomlEntry = () =>
+  `[mcp_servers.devstory]\ncommand = ${JSON.stringify(SERVER.command)}\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(', ')}]\n`;
 
 export function snippet(agent) {
   const a = AGENTS[agent];
