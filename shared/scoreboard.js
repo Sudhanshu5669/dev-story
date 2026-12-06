@@ -35,6 +35,87 @@ export function attemptCost(profile, usage) {
   return { usd: null, basis: 'unknown' };
 }
 
+/**
+ * Several attempts' bases folded into one label:
+ *   one basis        that basis
+ *   none             unknown (nothing measurable happened)
+ *   some unknown     partial: the total is a floor, some attempts have no price
+ *   otherwise        mixed: e.g. part reported, part estimated
+ */
+export function combineBasis(bases) {
+  const b = [...new Set(bases)];
+  if (b.length === 0) return 'unknown';
+  if (b.length === 1) return b[0];
+  return b.includes('unknown') ? 'partial' : 'mixed';
+}
+
+/** Did this attempt use anything we can put a number on? Review verdicts recorded without usage don't. */
+const measured = (usage) => num(usage?.costUsd) != null || (num(usage?.inputTokens) ?? 0) > 0 || (num(usage?.outputTokens) ?? 0) > 0;
+
+/**
+ * Who worked on one ticket and what it cost.
+ * ticketSpend(ticket, profiles) -> {
+ *   agents:   agent ids in the order they first tried it (shows the escalation trail)
+ *   finisher: who finished it (last attempt passed), else null
+ *   holder:   who holds it now (open tickets only), else null
+ *   attempts, inputTokens, outputTokens,
+ *   costUsd:  sum of known costs, or null when nothing has a price
+ *   basis:    reported | estimated | subscription | mixed | partial | unknown
+ *   perAgent: { [agent]: { attempts, costUsd, basis } }
+ * }
+ */
+export function ticketSpend(t, profiles = []) {
+  const attempts = [...(t?.attempts || [])].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  const agents = [];
+  const perAgent = {};
+  const bases = [];
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let costUsd = 0;
+
+  for (const a of attempts) {
+    const id = a.agent || 'agent';
+    if (!perAgent[id]) {
+      agents.push(id);
+      perAgent[id] = { attempts: 0, costUsd: 0, bases: [] };
+    }
+    const pa = perAgent[id];
+    pa.attempts++;
+    inputTokens += num(a.usage?.inputTokens) ?? 0;
+    outputTokens += num(a.usage?.outputTokens) ?? 0;
+    const c = attemptCost(profileFor(profiles, id), a.usage);
+    if (c.usd != null) {
+      costUsd += c.usd;
+      pa.costUsd += c.usd;
+    }
+    if (measured(a.usage) || c.basis === 'subscription') {
+      bases.push(c.basis);
+      pa.bases.push(c.basis);
+    }
+  }
+
+  const priced = (basis, usd) => (basis === 'unknown' ? null : usd);
+  for (const id of agents) {
+    const pa = perAgent[id];
+    const basis = combineBasis(pa.bases);
+    perAgent[id] = { attempts: pa.attempts, costUsd: priced(basis, pa.costUsd), basis };
+  }
+  const last = attempts[attempts.length - 1];
+  const open = t && !['done', 'cancelled'].includes(t.status);
+  const basis = combineBasis(bases);
+  return {
+    agents,
+    finisher: last?.outcome === 'passed' && !open ? last.agent || 'agent' : null,
+    holder: open && t.claimedBy ? t.claimedBy.agent : null,
+    attempts: attempts.length,
+    inputTokens,
+    outputTokens,
+    costUsd: priced(basis, costUsd),
+    basis,
+    perAgent,
+  };
+}
+
 function blank(id, profile) {
   return {
     agent: id,
@@ -87,8 +168,7 @@ export function scoreboard(s, profiles = []) {
       const c = attemptCost(profileFor(profiles, id), a.usage);
       if (c.usd != null) r.costUsd += c.usd;
       // An attempt that used nothing measurable (e.g. a review verdict recorded without usage) says nothing about cost.
-      const measured = num(a.usage?.costUsd) != null || (num(a.usage?.inputTokens) ?? 0) > 0 || (num(a.usage?.outputTokens) ?? 0) > 0;
-      if (measured || c.basis === 'subscription') r.costBasis.add(c.basis);
+      if (measured(a.usage) || c.basis === 'subscription') r.costBasis.add(c.basis);
       if (num(a.durationMs) != null) r.durations.push(a.durationMs);
 
       if (!perAgent.has(id)) perAgent.set(id, []);
@@ -107,15 +187,16 @@ export function scoreboard(s, profiles = []) {
   }
 
   const agents = [...rows.values()].map((r) => {
-    const basis = [...r.costBasis];
+    const costBasis = combineBasis(r.costBasis);
+    const unpriced = costBasis === 'unknown';
     return {
       ...r,
       firstTryRate: r.tickets ? r.firstTryPasses / r.tickets : null,
       passRate: r.attempts ? r.passed / r.attempts : null,
       rejectionRate: r.passed + r.outcomes.rejected ? r.outcomes.rejected / (r.passed + r.outcomes.rejected) : null,
-      costBasis: basis.length === 0 ? 'unknown' : basis.length === 1 ? basis[0] : basis.includes('unknown') ? 'partial' : 'mixed',
-      costUsd: basis.length === 1 && basis[0] === 'unknown' ? null : r.costUsd,
-      costPerPass: r.passed && !(basis.length === 1 && basis[0] === 'unknown') ? r.costUsd / r.passed : null,
+      costBasis,
+      costUsd: unpriced ? null : r.costUsd,
+      costPerPass: r.passed && !unpriced ? r.costUsd / r.passed : null,
       medianMs: median(r.durations),
       durations: undefined,
     };

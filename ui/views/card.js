@@ -5,7 +5,8 @@ import { levelOf, ticketLevel } from '/shared/pacing.js';
 import { esc, inline, paras, clock, diff, span, label, paceNote, skillChip, statusIcon, ICON, LIST_LABEL, NOTE_LABEL } from '../lib.js';
 import { TIER_LABEL, ticketTier } from '/shared/agents.js';
 import { effectiveTier } from '/shared/routing.js';
-import { fmtTok, fmtDur } from '/shared/scoreboard.js';
+import { fmtTok, fmtDur, fmtUsd, attemptCost, ticketSpend } from '/shared/scoreboard.js';
+import { profileFor } from '/shared/agents.js';
 import { agentBadge } from './board.js';
 
 const HISTORY = {
@@ -32,6 +33,7 @@ export function renderCard(el, { s, app }) {
   const seen = new Set();
   const concepts = [...(c.concepts || []).map((k) => k.name), ...t.concepts].filter((k) => !seen.has(k.toLowerCase()) && seen.add(k.toLowerCase()));
   const level = ticketLevel(s, t);
+  const spend = ticketSpend(t, app.agents);
 
   el.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
@@ -76,7 +78,7 @@ export function renderCard(el, { s, app }) {
                 <li class="o-${a.outcome}">
                   <span class="o-label">${OUTCOME[a.outcome] || a.outcome}</span>${a.agent ? agentBadge({ agent: a.agent, instance: a.instance }) : ''}<time>${clock(a.ts)}</time>
                   ${a.reason ? `<p>${inline(a.reason)}</p>` : ''}
-                  ${usageLine(a)}
+                  ${usageLine(a, app.agents)}
                 </li>`).join('')}</ol>
             </section>` : ''}
 
@@ -95,7 +97,7 @@ export function renderCard(el, { s, app }) {
           ${concepts.length ? `<h4>Concepts</h4><div class="tags">${concepts.map((k) => `<span>${esc(k)}</span>`).join('')}</div>` : ''}
           ${c.verify ? `<h4>How to check it</h4><p class="small">${inline(c.verify)}</p>` : ''}
           <h4>Details</h4>
-          <dl class="facts"><dt>Size</dt><dd>${t.estimate}</dd>${tierFacts(t)}${t.claimedBy && !['done', 'cancelled'].includes(t.status) ? `<dt>Held by</dt><dd>${agentBadge(t.claimedBy)}</dd>` : ''}${t.planId ? `<dt>Plan</dt><dd>${t.planId}</dd>` : ''}${t.reopened ? `<dt>Reopened</dt><dd>${t.reopened}×</dd>` : ''}</dl>
+          <dl class="facts"><dt>Size</dt><dd>${t.estimate}</dd>${tierFacts(t)}${t.claimedBy && !['done', 'cancelled'].includes(t.status) ? `<dt>Held by</dt><dd>${agentBadge(t.claimedBy)}</dd>` : ''}${spendFacts(spend)}${t.planId ? `<dt>Plan</dt><dd>${t.planId}</dd>` : ''}${t.reopened ? `<dt>Reopened</dt><dd>${t.reopened}×</dd>` : ''}</dl>
         </aside>
       </div>
     </div>`;
@@ -108,13 +110,37 @@ function tierFacts(t) {
   return `<dt>Tier</dt><dd>${planned} ${TIER_LABEL[planned]}${source}${need > planned ? `<br>now ${need} after ${t.failures} failures` : ''}</dd>`;
 }
 
-function usageLine(a) {
+const BASIS_NOTE = {
+  reported: 'reported by the CLI',
+  estimated: 'estimated: tokens × the price in agents.json',
+  subscription: 'subscription plan: no per-attempt cost',
+};
+
+function usageLine(a, profiles) {
   const bits = [];
   const u = a.usage || {};
   if (u.inputTokens || u.outputTokens) bits.push(`${fmtTok(u.inputTokens)} in · ${fmtTok(u.outputTokens)} out`);
-  if (typeof u.costUsd === 'number') bits.push(`$${u.costUsd < 0.01 ? u.costUsd.toFixed(4) : u.costUsd.toFixed(2)}`);
+  const c = attemptCost(profileFor(profiles, a.agent), a.usage);
+  if (c.basis !== 'unknown') bits.push(`<span class="cost" title="${esc(BASIS_NOTE[c.basis])}">${fmtUsd(c.usd, c.basis)}</span>`);
+  else if (u.inputTokens || u.outputTokens) bits.push(`<span title="No price for ${esc(a.agent || 'this agent')} in agents.json">cost ?</span>`);
   if (a.durationMs) bits.push(fmtDur(a.durationMs));
   return bits.length ? `<p class="muted small">${bits.join(' · ')}</p>` : '';
+}
+
+/** Details rows: who worked on it and the total, split per agent when more than one tried. */
+function spendFacts(sp) {
+  if (!sp.attempts) return '';
+  let html = '';
+  if (sp.finisher) html += `<dt>Finished by</dt><dd>${agentBadge({ agent: sp.finisher }, 'Finished by')}</dd>`;
+  const others = sp.agents.filter((id) => id !== sp.finisher);
+  if (others.length) html += `<dt>${sp.finisher ? 'Also tried' : 'Tried by'}</dt><dd>${others.map((id) => agentBadge({ agent: id }, 'Tried by')).join(' ')}</dd>`;
+  if (sp.basis !== 'unknown') {
+    const split = sp.agents.length > 1
+      ? `<br><span class="muted small">${sp.agents.map((id) => `${esc(id)} ${fmtUsd(sp.perAgent[id].costUsd, sp.perAgent[id].basis)}`).join(' · ')}</span>`
+      : '';
+    html += `<dt>Cost</dt><dd>${fmtUsd(sp.costUsd, sp.basis)} over ${sp.attempts} attempt${sp.attempts === 1 ? '' : 's'}${split}</dd>`;
+  }
+  return html;
 }
 
 

@@ -12,6 +12,7 @@ import { renderActivity } from './views/activity.js';
 import { renderScores } from './views/scores.js';
 import { renderCard } from './views/card.js';
 import { renderHome } from './views/home.js';
+import { renderRun, runRequest, logLine, RUN_IDLE } from './views/run.js';
 
 const VIEWS = ['board', 'story', 'map', 'activity', 'scores'];
 const VIEW_LABEL = { board: 'Board', story: 'Story', map: 'Map', activity: 'Activity', scores: 'Scores' };
@@ -28,6 +29,13 @@ export const app = {
   conn: 'connecting',
   selected: null,
   planFilter: 'all',
+  agentFilter: 'all', // board: show one agent's tickets
+  run: { ...RUN_IDLE }, // the project's `devstory run`, as the hub reports it
+  runOpen: false, // run panel showing
+  runForm: { maxParallel: 1, timeoutMinutes: '', review: false },
+  runPreview: null, // dry-run lines
+  runError: null,
+  runBusy: false, // a request is in flight
   practice: false,
   revealed: new Set(),
   hints: new Map(),
@@ -47,7 +55,7 @@ export function state() {
 }
 
 const $ = (sel) => document.querySelector(sel);
-const els = { top: $('#top'), main: $('#main'), replay: $('#replay'), overlay: $('#overlay') };
+const els = { top: $('#top'), main: $('#main'), replay: $('#replay'), overlay: $('#overlay'), run: $('#runpanel') };
 
 // ---------- routing ----------
 
@@ -107,7 +115,7 @@ function loadAgents() {
     .then((r) => r.json())
     .then((d) => {
       app.agents = d.profiles || [];
-      if (app.route.view === 'scores') renderMain();
+      if (['scores', 'board'].includes(app.route.view)) renderMain(); // prices change the cost figures
     })
     .catch(() => {});
   return agentsRequest;
@@ -117,7 +125,7 @@ async function openProject(id) {
   source?.close();
   source = null;
   stopPlaying();
-  Object.assign(app, { events: [], cursor: null, replay: false, selected: null, planFilter: 'all', missing: false, _key: '' });
+  Object.assign(app, { events: [], cursor: null, replay: false, selected: null, planFilter: 'all', agentFilter: 'all', missing: false, _key: '', run: { ...RUN_IDLE }, runPreview: null, runError: null, runBusy: false });
   app.revealed.clear();
   app.hints.clear();
   if (!id) return loadProjects();
@@ -148,7 +156,78 @@ function connect(id) {
     else renderReplay();
   });
   source.addEventListener('reset', () => openProject(id).then(render));
+  source.addEventListener('run', (e) => {
+    if (app.route.projectId !== id) return;
+    onRunEvent(JSON.parse(e.data));
+  });
 }
+
+// ---------- run panel ----------
+
+/** snapshot (on connect): whole state + buffered output · state: running/stopping/idle · line: one output line */
+function onRunEvent(ev) {
+  if (ev.kind === 'line') {
+    app.run.lines.push(ev.line);
+    if (app.run.lines.length > 500) app.run.lines.shift();
+    // Append in place rather than re-render: keeps the scroll position and costs nothing per line.
+    const log = els.run.querySelector('.run-log.live');
+    if (!app.runOpen) return;
+    if (!log) return renderRunPanel();
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    log.insertAdjacentHTML('beforeend', logLine(ev.line));
+    if (stick) log.scrollTop = log.scrollHeight;
+    return;
+  }
+  const { kind, ...rest } = ev;
+  app.run = { ...app.run, ...rest, lines: kind === 'snapshot' ? rest.lines : rest.state === 'running' && app.run.state === 'idle' ? [] : app.run.lines };
+  if (kind !== 'snapshot' && rest.state === 'running') app.runPreview = null;
+  renderTop();
+  renderRunPanel();
+}
+
+async function runAction(action) {
+  if (action === 'toggle' || action === 'close') {
+    app.runOpen = action === 'toggle' ? !app.runOpen : false;
+    return renderRunPanel();
+  }
+  const id = app.route.projectId;
+  app.runBusy = true;
+  app.runError = null;
+  renderRunPanel();
+  try {
+    const res = await runRequest(id, action, action === 'stop' ? {} : app.runForm);
+    if (action === 'preview') app.runPreview = res.lines;
+    else onRunEvent({ kind: 'state', ...res, lines: undefined }); // the SSE event may arrive after the reply
+  } catch (err) {
+    app.runError = err.message;
+  } finally {
+    app.runBusy = false;
+    renderRunPanel();
+  }
+}
+
+function renderRunPanel() {
+  const open = app.runOpen && Boolean(app.route.projectId) && !app.missing;
+  els.run.hidden = !open;
+  document.body.classList.toggle('run-open', open);
+  if (open) renderRun(els.run, { app });
+  else els.run.innerHTML = '';
+}
+
+els.run.addEventListener('input', (e) => {
+  const f = e.target;
+  if (!f.name || !(f.name in app.runForm)) return;
+  app.runForm[f.name] = f.type === 'checkbox' ? f.checked : f.value;
+});
+
+// Keep "Running · 3 min" honest without re-rendering on every tick.
+setInterval(() => {
+  if (app.runOpen && app.run.state === 'running') {
+    const el = els.run.querySelector('.run-state');
+    const mins = Math.floor((Date.now() - Date.parse(app.run.startedAt)) / 60000);
+    if (el) el.textContent = `Running · ${mins ? `${mins} min` : `${Math.round((Date.now() - Date.parse(app.run.startedAt)) / 1000)} s`}`;
+  }
+}, 5000);
 
 function setConn(c) {
   if (app.conn === c) return;
@@ -207,6 +286,16 @@ document.addEventListener('click', (e) => {
     app.planFilter = plan.dataset.plan;
     return renderMain();
   }
+  const who = e.target.closest('[data-agent]');
+  if (who) {
+    app.agentFilter = who.dataset.agent;
+    return renderMain();
+  }
+  const ra = e.target.closest('[data-run]');
+  if (ra && !ra.disabled) {
+    e.preventDefault();
+    return runAction(ra.dataset.run);
+  }
   const rp = e.target.closest('[data-replay]');
   if (rp) return replay(rp.dataset.replay);
   if (e.target.closest('.modal-close') || e.target === els.overlay) return actions.close();
@@ -214,6 +303,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && app.selected) actions.close();
+  else if (e.key === 'Escape' && app.runOpen) runAction('close');
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open][tabindex]')) {
     e.preventDefault();
     actions.open(e.target.dataset.open);
@@ -273,6 +363,7 @@ function render() {
   renderTop();
   renderMain();
   renderReplay();
+  renderRunPanel();
   if (app.selected) renderModal();
 }
 
@@ -299,6 +390,7 @@ function renderTop() {
       </nav>
       <div class="top-right">
         ${p && p.total ? `<span class="done-count" title="${orbLabel(steps)}">${p.done} of ${p.total - p.cancelled} done</span>` : ''}
+        <button class="top-btn run-btn${app.run.state !== 'idle' ? ' running' : ''}" data-run="toggle" aria-expanded="${app.runOpen}" title="${app.run.state !== 'idle' ? 'Agents are working: open the run' : 'Run agents on the ready tickets'}">${ICON.play}${app.run.state === 'running' ? 'Running' : app.run.state === 'stopping' ? 'Stopping' : 'Run'}</button>
         ${app.events.length > 2 && !app.replay ? `<button class="top-btn" data-replay="open">${ICON.replay}Replay</button>` : ''}
         <span class="status ${app.cursor !== null ? 'paused' : app.conn}">${app.cursor !== null ? 'Replaying' : app.conn === 'live' ? 'Live' : app.conn === 'offline' ? 'Offline' : 'Connecting'}</span>
       </div>` : ''}`;

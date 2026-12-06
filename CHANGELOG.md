@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Who and what it cost, on the board.** Cards show the agent holding or finishing each ticket, the
+  agents that tried it before, and a cost chip (reported, ~estimated, plan, or `+?` when partly
+  unpriced). Agent pills filter the board; the header shows the plan's spend and the filtered agent's
+  share; the ticket modal prices every attempt and splits the total per agent.
+- **Run from the board.** A Run button opens a panel to preview, start and stop `devstory run` with
+  its options. Output streams live and survives a reload. The hub keeps running while a run is going
+  and stops every agent on shutdown.
+
+### Security
+
+- The hub refuses cross-site POSTs (`Sec-Fetch-Site`, exact `Origin` match), and run endpoints need a
+  per-hub token from `/api/session`.
+
+### Changed
+
+- An agent whose attempts carry no usage now shows cost `?` on the Scores tab instead of `$0.00`.
+
 ## 0.3.0
 
 Several agents can now share one board, and devstory can launch them itself.

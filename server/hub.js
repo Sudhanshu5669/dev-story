@@ -8,6 +8,8 @@ import { reduce, progress, activeTicket, buildOrder, columnOf } from '../shared/
 import { buildStory, storyToMarkdown } from '../shared/story.js';
 import { parseLines } from './store.js';
 import { health } from './hub-client.js';
+import { isTrustedRequest, newToken, hasToken } from './guard.js';
+import { createRunManager } from './run-manager.js';
 import { DEFAULT_PORT, EVENTS_FILE, PKG_ROOT, STORE_DIR, VERSION, ensureHome, home, hubInfoFile, projectId, readHubInfo } from './paths.js';
 
 const STATIC_ROOTS = { '/ui/': path.join(PKG_ROOT, 'ui'), '/shared/': path.join(PKG_ROOT, 'shared') };
@@ -16,11 +18,12 @@ const TYPES = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2',
 };
 
-export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEFAULT_PORT, idleMinutes = 30, persistent = false, log = console.error } = {}) {
+export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEFAULT_PORT, idleMinutes = 30, persistent = false, log = console.error, runDeps } = {}) {
   ensureHome();
   const projects = new Map(); // id -> entry
   const registryFile = path.join(home(), 'registry.json');
   let lastActivity = Date.now();
+  const token = newToken(); // run endpoints require it; only pages served by this hub can read it
 
   // ---------- projects & watching ----------
 
@@ -117,6 +120,9 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
     fs.writeFileSync(registryFile, JSON.stringify({ projects: list }, null, 2));
   }
 
+  // `devstory run` started from the board: one per project, output streamed as SSE 'run' events.
+  const runs = createRunManager({ broadcast, ...(runDeps ? { deps: runDeps } : {}) });
+
   for (const p of loadRegistry()) if (p.root && fs.existsSync(path.join(p.root, STORE_DIR, EVENTS_FILE))) addProject(p.root);
 
   function summary(entry) {
@@ -179,6 +185,10 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
       if (req.method === 'POST') {
         // JSON-only POSTs force a CORS preflight, which we never grant, so other origins can't call these.
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'JSON only');
+        const trusted = isTrustedRequest(req.headers, actualPort);
+        if (!trusted.ok) return send(res, 403, trusted.reason);
+        // Anything that launches agents spends money: it needs the token as well.
+        if (/^\/api\/projects\/[^/]+\/run\//.test(p) && !hasToken(req.headers, token)) return send(res, 403, 'missing or wrong X-Devstory-Token');
         const body = await readJson(req);
         if (p === '/api/heartbeat') return json(res, { ok: true });
         if (p === '/api/projects/register') {
@@ -196,6 +206,19 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
           saveRegistry();
           return json(res, { ok: true });
         }
+        const run = p.match(/^\/api\/projects\/([a-f0-9]{10})\/run\/(preview|start|stop)$/);
+        if (run) {
+          const entry = projects.get(run[1]);
+          if (!entry) return json(res, { error: 'unknown project' }, 404);
+          try {
+            if (run[2] === 'preview') return json(res, await runs.preview(entry, body));
+            if (run[2] === 'start') return json(res, await runs.start(entry, body));
+            return json(res, runs.stop(entry));
+          } catch (err) {
+            if (err.status) return json(res, { error: err.message }, err.status); // RunError: the user can fix it
+            throw err;
+          }
+        }
         if (p === '/api/shutdown') {
           json(res, { ok: true });
           setTimeout(() => shutdown('asked to shut down'), 50);
@@ -206,6 +229,12 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
 
       if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
 
+      if (p === '/api/session') {
+        // No CORS headers: another site can make this request but can never read the answer.
+        const trusted = isTrustedRequest(req.headers, actualPort);
+        if (!trusted.ok) return send(res, 403, trusted.reason);
+        return json(res, { token });
+      }
       if (p === '/api/health') return json(res, { app: 'devstory', version: VERSION, pid: process.pid, port: actualPort, projects: projects.size });
       if (p === '/api/agents') {
         // The scoreboard needs tiers and prices. Read fresh, so edits to agents.json show on reload.
@@ -218,12 +247,13 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
         return json(res, list);
       }
 
-      const m = p.match(/^\/api\/projects\/([a-f0-9]{10})\/(events|stream|story\.md)$/);
+      const m = p.match(/^\/api\/projects\/([a-f0-9]{10})\/(events|stream|story\.md|run)$/);
       if (m) {
         const entry = projects.get(m[1]);
         if (!entry) return json(res, { error: 'unknown project' }, 404);
         refresh(entry);
         if (m[2] === 'events') return json(res, { id: entry.id, root: entry.root, events: entry.events });
+        if (m[2] === 'run') return json(res, runs.status(entry));
         if (m[2] === 'story.md') {
           const md = storyToMarkdown(buildStory(stateOf(entry)));
           const name = (stateOf(entry).project?.name || 'project').replace(/[^\w.-]+/g, '-');
@@ -234,6 +264,8 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
         res.write('retry: 2000\n\n');
         const from = Math.max(0, Number(url.searchParams.get('from')) || 0);
         if (from < entry.events.length) res.write(`event: append\ndata: ${JSON.stringify({ from, events: entry.events.slice(from) })}\n\n`);
+        // A board opened mid-run catches up: current state plus the buffered output.
+        res.write(`event: run\ndata: ${JSON.stringify({ kind: 'snapshot', ...runs.status(entry) })}\n\n`);
         entry.clients.add(res);
         req.on('close', () => entry.clients.delete(res));
         return;
@@ -296,6 +328,7 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
   const idle = setInterval(() => {
     if (persistent) return;
     const viewers = [...projects.values()].reduce((n, e) => n + e.clients.size, 0);
+    if (runs.active()) return; // agents are working even if nobody watches
     if (!viewers && Date.now() - lastActivity > idleMinutes * 60_000) shutdown(`idle for ${idleMinutes} min`);
   }, 60_000);
 
@@ -307,6 +340,7 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
     clearInterval(poll);
     clearInterval(ping);
     clearInterval(idle);
+    runs.stopAll(); // never leave agents running with nothing left to stop them
     for (const e of projects.values()) {
       e.watcher?.close();
       for (const c of e.clients) c.end();
@@ -322,5 +356,5 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
     server.closeAllConnections?.();
   }
 
-  return { port: bound, server, shutdown, projects };
+  return { port: bound, server, shutdown, projects, token, runs };
 }

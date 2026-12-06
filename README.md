@@ -172,13 +172,26 @@ blocked and its branch kept for you. A failed attempt sends the ticket back with
 every two failures raise the tier it needs, so it escalates to a stronger agent. After
 `--max-attempts` (default 6) it's blocked for a human. Ctrl-C stops every agent.
 
+**2c. Or start it from the board.** The **Run** button in the board's top bar opens a panel with
+the same options (agents at once, minutes per attempt, review), a **Preview** that is the dry run,
+and **Start run** / **Stop**. The runner's output streams into the panel, and a board you open
+mid-run catches up. The hub runs the job itself, so it stays up while agents work, and Stop kills
+every agent it launched. The button pulses while a run is going.
+
 **Safety.** Launched agents run without a shell, in their worktree, in safe mode: Claude with
 `--permission-mode acceptEdits` and an allowlist of commands, Codex in its `workspace-write`
 sandbox, Gemini with `--approval-mode auto_edit`. Set `"skipApprovals": true` on a profile only if
 you run agents somewhere disposable. Every attempt costs real money or quota: start with `--dry-run`
 and `--max-parallel 1`.
 
-**3. See how they did.** The board's **Scores** tab and `devstory scores` show each agent's passes,
+**3. See who did what, and what it cost.** Every card shows who holds it, or who finished it, with
+a coloured dot for each agent that tried it before (an escalation reads `● ● → claude`), and a cost
+chip: `$0.84` reported by the CLI, `~$0.63` estimated from tokens × your agents.json prices, `plan`
+for a subscription, `+?` when part of it has no price. The agent pills above the board filter it to
+one agent and show that agent's share next to the plan's total. The ticket modal itemises each
+attempt.
+
+The board's **Scores** tab and `devstory scores` show each agent's passes,
 first-try rate, failures, rejections, tokens and cost per passed ticket. Once an agent has 5
 attempts on a kind of ticket, routing uses that record to choose between agents on the same tier.
 
@@ -194,7 +207,11 @@ timeout.
 - `~/.devstory/` holds hub state (`hub.json`, `hub.log`), the list of known projects, `learner.json` (your levels from earlier projects, offered as suggestions to confirm),
   `agents.json` (your agent profiles) and `worktrees/`, where `devstory run` puts each launched ticket.
 - The hub is a single background process shared by all sessions, bound to `127.0.0.1` only. It refuses
-  requests addressed to any other host name, and it exits after 30 idle minutes with no open boards.
+  requests addressed to any other host name, and it exits after 30 idle minutes with no open boards
+  and no run going.
+- Web pages you visit can send requests to `127.0.0.1` too, so the hub refuses any POST the browser
+  marks as coming from another site (`Sec-Fetch-Site`, or an `Origin` that isn't exactly the hub's).
+  Starting or stopping a run also needs a secret token that only pages served by the hub can read.
 
 Environment variables: `DEVSTORY_PORT` (default 4747), `DEVSTORY_AUTO_OPEN=0` (don't open the browser when
 a plan is created), `DEVSTORY_NO_HUB=1` (no UI, tracking only), `DEVSTORY_HOME`, `DEVSTORY_ROOT`. `devstory run` also sets

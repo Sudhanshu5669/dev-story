@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reduce } from '../shared/reducer.js';
 import { normalizeProfiles } from '../shared/agents.js';
-import { scoreboard, attemptCost, median } from '../shared/scoreboard.js';
+import { scoreboard, attemptCost, median, ticketSpend, combineBasis } from '../shared/scoreboard.js';
 
 const ts = (n) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
 const ticket = (id, type) => ({ type: 'ticket.created', ticket: { id, title: id, type } });
@@ -78,4 +78,63 @@ test('scoreboard: cost from reported and estimated numbers, cost per pass, media
   assert.equal(b.totals.attempts, 6);
   assert.equal(b.totals.passed, 3);
   assert.equal(median([3, 1, 2, 10]), 2.5);
+});
+
+// ---- ticketSpend: one ticket's agents and cost (DEV-27) ----
+
+test('combineBasis: one, none, mixed, partial', () => {
+  assert.equal(combineBasis([]), 'unknown');
+  assert.equal(combineBasis(['estimated', 'estimated']), 'estimated');
+  assert.equal(combineBasis(['reported', 'estimated']), 'mixed');
+  assert.equal(combineBasis(['reported', 'unknown']), 'partial');
+});
+
+test('ticketSpend: an escalated ticket sums every attempt and names the finisher', () => {
+  const s = state(
+    ticket('D-1', 'feature'),
+    attempt('D-1', 'codex', 'failed', { inputTokens: 1_000_000, outputTokens: 0 }), // ~$1 estimated
+    attempt('D-1', 'claude', 'passed', { inputTokens: 10, outputTokens: 10, costUsd: 0.5 }), // $0.50 reported
+    { type: 'ticket.status', ticketId: 'D-1', status: 'done' },
+  );
+  const r = ticketSpend(s.tickets['D-1'], profiles);
+  assert.deepEqual(r.agents, ['codex', 'claude']);
+  assert.equal(r.finisher, 'claude');
+  assert.equal(r.holder, null);
+  assert.equal(r.attempts, 2);
+  assert.equal(r.costUsd, 1.5);
+  assert.equal(r.basis, 'mixed');
+  assert.deepEqual(r.perAgent.codex, { attempts: 1, costUsd: 1, basis: 'estimated' });
+  assert.deepEqual(r.perAgent.claude, { attempts: 1, costUsd: 0.5, basis: 'reported' });
+});
+
+test('ticketSpend: subscription, unknown and partial prices', () => {
+  const s = state(
+    ticket('D-1', 'test'), ticket('D-2', 'test'), ticket('D-3', 'test'),
+    attempt('D-1', 'gemini', 'passed', { inputTokens: 500, outputTokens: 50 }),
+    attempt('D-2', 'someone', 'passed', { inputTokens: 500, outputTokens: 50 }), // no profile, no price
+    attempt('D-3', 'someone', 'failed', { inputTokens: 500, outputTokens: 50 }),
+    attempt('D-3', 'codex', 'passed', { inputTokens: 1_000_000, outputTokens: 0 }),
+  );
+  const sub = ticketSpend(s.tickets['D-1'], profiles);
+  assert.equal(sub.basis, 'subscription');
+  assert.equal(sub.costUsd, 0);
+  const unknown = ticketSpend(s.tickets['D-2'], profiles);
+  assert.equal(unknown.basis, 'unknown');
+  assert.equal(unknown.costUsd, null);
+  const partial = ticketSpend(s.tickets['D-3'], profiles);
+  assert.equal(partial.basis, 'partial'); // $1 is a floor: one attempt has no price
+  assert.equal(partial.costUsd, 1);
+});
+
+test('ticketSpend: an open ticket reports its holder, not a finisher; no attempts means no cost', () => {
+  const s = state(
+    ticket('D-1', 'feature'),
+    { type: 'ticket.claimed', ticketId: 'D-1', agent: 'codex', instance: 'codex:1' },
+  );
+  const r = ticketSpend(s.tickets['D-1'], profiles);
+  assert.equal(r.holder, 'codex');
+  assert.equal(r.finisher, null);
+  assert.deepEqual(r.agents, []);
+  assert.equal(r.costUsd, null);
+  assert.equal(r.basis, 'unknown');
 });

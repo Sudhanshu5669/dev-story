@@ -92,7 +92,7 @@ plans with no tests, and beginner skills with no primer. Record real trade-offs 
 
 ## Sharing the board with other agents
 
-When other agents work on the same board (several sessions open, or `devstory run` launching them):
+When other agents work on the same board (several sessions open, or `devstory run` or the board's Run button launching them):
 
 - Take work with `claim_next`, not by picking a ticket yourself. It gives you the hardest ready ticket your
   tier can handle and makes sure no other agent has it. Pass `id` to claim a specific one.
