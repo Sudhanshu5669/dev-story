@@ -1,9 +1,9 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate } from 'remotion';
 import { Glass, Spectral } from '../components/Glass';
 import { Kicker } from '../components/Kicker';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, easeInOut, pop, prog, rise } from '../lib';
+import { clamp, easeInOut, pop, prog, rise, useSceneFrame } from '../lib';
 
 const QUERY = 'how are streaming text-to-speech layers built well?';
 const FINDINGS = [
@@ -19,7 +19,7 @@ const OPTIONS: [string, string, string][] = [
 ];
 
 export const Research = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const cam = interpolate(f, [0, beat(12)], [0, 1], { ...clamp, easing: easeInOut });
   const typed = Math.floor(interpolate(f, [beat(0.5), beat(2)], [0, QUERY.length], clamp));
   const scanning = f > beat(1.5) && f < beat(5);

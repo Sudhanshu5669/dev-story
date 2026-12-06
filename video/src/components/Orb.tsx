@@ -1,6 +1,6 @@
-import { useCurrentFrame } from 'remotion';
+
 import { HEAT } from '../theme';
-import { clamp, ease } from '../lib';
+import { clamp, ease, useSceneFrame } from '../lib';
 import { interpolate } from 'remotion';
 
 function heat(t: number) {
@@ -24,7 +24,7 @@ export const Orb: React.FC<{ size: number; bands?: number; start?: number; stagg
   stagger = 2.2,
   glow = 1,
 }) => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const r = size / 2;
   const pad = size * 0.03;
   const slot = (size - pad * 2) / bands;

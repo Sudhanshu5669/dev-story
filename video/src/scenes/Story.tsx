@@ -1,8 +1,8 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate } from 'remotion';
 import { Kicker } from '../components/Kicker';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, easeInOut, prog, rise } from '../lib';
+import { clamp, easeInOut, prog, rise, useSceneFrame } from '../lib';
 
 const CODE = [
   'class ElevenLabsTTS(TTSProvider):',
@@ -47,7 +47,7 @@ const CONCEPTS: [string, string][] = [
 ];
 
 export const Story = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const scroll = interpolate(f, [beat(6), beat(22)], [0, 1], { ...clamp, easing: easeInOut });
   const hl = Math.floor(interpolate(f, [beat(9), beat(17)], [0, CODE.length], clamp));
   const tryIt = prog(f, beat(16), 18);

@@ -1,7 +1,6 @@
 import { AbsoluteFill, Audio, getStaticFiles, interpolate, staticFile } from 'remotion';
 import { Backdrop, Finish } from './components/Backdrop';
 import { Scene } from './components/Shell';
-import { Agents } from './scenes/Agents';
 import { Board } from './scenes/Board';
 import { End } from './scenes/End';
 import { Hook } from './scenes/Hook';
@@ -11,6 +10,8 @@ import { MapScene } from './scenes/Map';
 import { Question } from './scenes/Question';
 import { Research } from './scenes/Research';
 import { Story } from './scenes/Story';
+import { Team } from './scenes/Team';
+import { StageFit } from './lib';
 import { AUDIO_START, BAR, FPS, SCENES, SceneId, TOTAL } from './timing';
 
 const VIEWS: Record<SceneId, React.FC> = {
@@ -22,8 +23,16 @@ const VIEWS: Record<SceneId, React.FC> = {
   board: Board,
   map: MapScene,
   story: Story,
-  agents: Agents,
+  team: Team,
   end: End,
+};
+
+// On a phone: how many stage px of width each scene keeps, and whether it's a centred title scene.
+const FIT: Partial<Record<SceneId, { w: number; center: boolean }>> = {
+  hook: { w: 1800, center: true },
+  question: { w: 1250, center: true },
+  logo: { w: 1300, center: true },
+  end: { w: 1400, center: true },
 };
 
 const TRACK = 'toul-instrumental.mp3';
@@ -36,8 +45,10 @@ export const Launch = () => {
       {SCENES.map((s, i) => {
         const View = VIEWS[s.id];
         return (
-          <Scene key={s.id} id={s.id} from={s.from} frames={s.frames} first={i === 0} last={i === SCENES.length - 1}>
-            <View />
+          <Scene key={s.id} id={s.id} from={s.from} frames={s.frames} speed={s.speed} first={i === 0} last={i === SCENES.length - 1}>
+            <StageFit.Provider value={FIT[s.id] ?? { w: 1800, center: false }}>
+              <View />
+            </StageFit.Provider>
           </Scene>
         );
       })}

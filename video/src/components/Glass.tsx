@@ -1,5 +1,6 @@
+import { useSceneFrame } from '../lib';
 import React from 'react';
-import { useCurrentFrame } from 'remotion';
+
 import { C, SPECTRUM } from '../theme';
 
 /** A dark glass panel with a thin prismatic rim. */
@@ -41,7 +42,7 @@ export const Glass: React.FC<{ style?: React.CSSProperties; radius?: number; rim
 
 /** Text filled with the spectrum, which slowly slides along it. */
 export const Spectral: React.FC<{ children: React.ReactNode; style?: React.CSSProperties; speed?: number }> = ({ children, style, speed = 1 }) => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   return (
     <span
       style={{

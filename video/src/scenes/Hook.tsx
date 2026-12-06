@@ -1,8 +1,8 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate } from 'remotion';
 import { Window } from '../components/Glass';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, easeInOut, prog } from '../lib';
+import { clamp, easeInOut, prog, useSceneFrame } from '../lib';
 
 const PROMPT = 'build a text-to-speech layer for my voicebot. ElevenLabs and Azure.';
 
@@ -74,7 +74,7 @@ function paint(line: string) {
 }
 
 export const Hook = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const typed = Math.floor(interpolate(f, [beat(0.25), beat(3.5)], [0, PROMPT.length], clamp));
   const workStart = beat(4);
   const per = beat(1.05);

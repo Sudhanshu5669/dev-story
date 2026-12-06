@@ -1,12 +1,12 @@
-import { AbsoluteFill, useCurrentFrame } from 'remotion';
+import { AbsoluteFill } from 'remotion';
 import { split } from '../components/Glass';
 import { Orb } from '../components/Orb';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { prog, rise } from '../lib';
+import { prog, rise, useSceneFrame } from '../lib';
 
 export const Logo = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const word = 'devstory';
   const tag = prog(f, beat(3.5), 20);
   const drift = f * 0.06;

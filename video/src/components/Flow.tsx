@@ -1,5 +1,6 @@
+import { useSceneFrame } from '../lib';
 import { useLayoutEffect, useRef } from 'react';
-import { useCurrentFrame } from 'remotion';
+
 
 // A flowing spectral-light background in the style of grainy prism gradients:
 // domain-warped noise sharpened into silk-like ribbons, sampled three times with a small offset
@@ -114,7 +115,7 @@ const VERT = `attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }
 export type FlowState = { focus: [number, number]; gain: number; spread: number; rib: number; burst: number; angle?: number; time?: number; pulse?: number; spark?: number };
 
 export const Flow: React.FC<FlowState & { width?: number; height?: number }> = ({ focus, gain, spread, rib, burst, angle = 0, time, pulse = 0, spark = 0.6, width = 1920, height = 1080 }) => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const ref = useRef<HTMLCanvasElement>(null);
   const gl = useRef<{ g: WebGLRenderingContext; u: Record<string, WebGLUniformLocation | null> } | null>(null);
 

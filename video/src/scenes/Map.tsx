@@ -1,8 +1,8 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate } from 'remotion';
 import { Kicker } from '../components/Kicker';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, easeInOut, prog } from '../lib';
+import { clamp, easeInOut, prog, useSceneFrame } from '../lib';
 
 const LAYERS: string[][] = [
   ['Settings', 'Audio decode'],
@@ -39,7 +39,7 @@ LAYERS.forEach((names, l) =>
 );
 
 export const MapScene = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const litAt = (l: number) => beat(1 + l * 1);
   const cam = interpolate(f, [0, beat(16)], [0, 1], { ...clamp, easing: easeInOut });
   const W = (LAYERS.length - 1) * XG + NW;

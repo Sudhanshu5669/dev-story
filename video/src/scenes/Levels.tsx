@@ -1,11 +1,11 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate } from 'remotion';
 import { Cursor } from '../components/Cursor';
 import { Glass, Spectral, Window } from '../components/Glass';
 import { Kicker } from '../components/Kicker';
 import { Orb } from '../components/Orb';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, easeInOut, pop, prog, rise } from '../lib';
+import { clamp, easeInOut, pop, prog, rise, useSceneFrame } from '../lib';
 
 const ASK = 'Before I plan: how comfortable are you with each of these?';
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -28,7 +28,7 @@ const SEG_W = 150;
 const PLAN_BEFORE = ['Load provider settings', 'Define the TTS contract', 'Shared HTTP client', 'ElevenLabs provider', 'Azure provider', 'Provider registry'];
 
 export const Levels = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const typed = Math.floor(interpolate(f, [beat(0.5), beat(2)], [0, ASK.length], clamp));
   const cam = interpolate(f, [0, beat(16)], [0, 1], { ...clamp, easing: easeInOut });
   const primerAt = beat(SKILLS[1][2]) + 6;

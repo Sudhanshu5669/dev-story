@@ -1,14 +1,14 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate } from 'remotion';
 import { Glass, Spectral, split } from '../components/Glass';
 import { Orb } from '../components/Orb';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, prog, rise } from '../lib';
+import { clamp, prog, rise, useSceneFrame } from '../lib';
 
 const CMD = 'npx @sudhanshu5669/devstory demo --live';
 
 export const End = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const typed = Math.floor(interpolate(f, [beat(3), beat(6.5)], [0, CMD.length], clamp));
   const out = interpolate(f, [beat(11.5), beat(15.6)], [0, 1], clamp);
   const caret = Math.floor(f / 14) % 2 === 0;

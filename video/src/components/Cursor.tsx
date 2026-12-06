@@ -1,9 +1,9 @@
-import { interpolate, useCurrentFrame } from 'remotion';
-import { clamp, easeInOut } from '../lib';
+import { interpolate } from 'remotion';
+import { clamp, easeInOut, useSceneFrame } from '../lib';
 
 /** A pointer that glides between waypoints [frame, x, y, click?] and ripples when it clicks. */
 export const Cursor: React.FC<{ path: [number, number, number, boolean?][]; start?: number }> = ({ path, start = 0 }) => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   if (f < start) return null;
   let x = path[0][1];
   let y = path[0][2];

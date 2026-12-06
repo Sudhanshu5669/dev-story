@@ -1,4 +1,4 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { BAR, BEAT, SCENES, SceneId } from '../timing';
 import { Flow, FlowState } from './Flow';
 
@@ -14,7 +14,7 @@ const PRESETS: Record<SceneId, Preset> = {
   board: { focus: [0.0, -0.45], gain: 0.55, spread: 1.1, angle: -0.15, spark: 0.5, scrim: 'top' },
   map: { focus: [0.3, -0.15], gain: 0.8, spread: 0.85, angle: 0.3, spark: 0.9, scrim: 'top' },
   story: { focus: [-0.6, -0.3], gain: 0.6, spread: 1.3, angle: -0.4, spark: 0.6, scrim: 'top' },
-  agents: { focus: [0.0, -0.3], gain: 0.95, spread: 0.75, angle: 0.0, spark: 1.0, scrim: 'center' },
+  team: { focus: [0.25, -0.42], gain: 0.6, spread: 1.15, angle: 0.1, spark: 0.6, scrim: 'top' },
   end: { focus: [0.0, -0.32], gain: 0.95, spread: 0.75, angle: -0.2, spark: 1.0, scrim: 'center' },
 };
 
@@ -23,6 +23,7 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** The shader background: scene presets blend across cuts, the light surges on each beat, ribs flare at cuts. */
 export const Backdrop = () => {
   const f = useCurrentFrame();
+  const { width, height } = useVideoConfig();
   let i = SCENES.findIndex((s) => f < s.from + s.frames);
   if (i < 0) i = SCENES.length - 1;
   const cur = PRESETS[SCENES[i].id];
@@ -48,10 +49,10 @@ export const Backdrop = () => {
   // ribbed-glass refraction flares at every cut
   const rib = SCENES.slice(1).reduce((m, s) => Math.max(m, Math.exp(-Math.abs(f - s.from) / 7)), 0);
 
-  // light streaks on the drop, on "works with" and on the end card
+  // light streaks on the drop, on the multi-agent section and on the end card
   const at = (id: SceneId) => SCENES.find((s) => s.id === id)!.from;
   const burstAt = (s: number, len: number, k = 1) => (f >= s - 3 ? (f < s ? (f - s + 3) / 3 : Math.exp(-(f - s) / len)) * k : 0);
-  const burst = Math.max(burstAt(at('logo'), 50), burstAt(at('agents'), 30, 0.55), burstAt(at('end'), 40, 0.7));
+  const burst = Math.max(burstAt(at('logo'), 50), burstAt(at('team'), 30, 0.45), burstAt(at('end'), 40, 0.7));
 
   // soft dark backing behind text so it reads over bright light
   const scrimOf = (pr: Preset, kind: 'center' | 'top') => (pr.scrim === kind ? 1 : 0);
@@ -59,7 +60,7 @@ export const Backdrop = () => {
   const top = mix(scrimOf(cur, 'top'), scrimOf(next, 'top'), ease);
   return (
     <AbsoluteFill style={{ background: '#050507' }}>
-      <Flow focus={p.focus} gain={p.gain} spread={p.spread} angle={p.angle} spark={p.spark} time={time} pulse={pulse} rib={rib} burst={burst} />
+      <Flow width={width} height={height} focus={p.focus} gain={p.gain} spread={p.spread} angle={p.angle} spark={p.spark} time={time} pulse={pulse} rib={rib} burst={burst} />
       <AbsoluteFill style={{ opacity: center, background: 'radial-gradient(48% 30% at 50% 47%, rgba(4,4,8,.72), rgba(4,4,8,.35) 60%, transparent 100%)' }} />
       <AbsoluteFill style={{ opacity: top, background: 'radial-gradient(60% 26% at 28% 12%, rgba(4,4,8,.78), rgba(4,4,8,.3) 65%, transparent 100%)' }} />
     </AbsoluteFill>

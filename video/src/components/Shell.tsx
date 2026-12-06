@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, Sequence, useCurrentFrame } from 'remotion';
-import { clamp, ease } from '../lib';
+import { clamp, ease, SceneSpeed, useLayout } from '../lib';
 
 export const T = 12; // half the cross-transition, in frames
 
@@ -9,12 +9,13 @@ export const T = 12; // half the cross-transition, in frames
  * ribbed glass: vertical flutes refract them sideways while they blur and fade.
  * Inside, useCurrentFrame() is 0 on the scene's first downbeat.
  */
-export const Scene: React.FC<{ from: number; frames: number; first?: boolean; last?: boolean; id: string; children: React.ReactNode }> = ({
+export const Scene: React.FC<{ from: number; frames: number; first?: boolean; last?: boolean; id: string; speed?: number; children: React.ReactNode }> = ({
   from,
   frames,
   first,
   last,
   id,
+  speed = 1,
   children,
 }) => {
   const start = first ? from : from - T;
@@ -23,11 +24,20 @@ export const Scene: React.FC<{ from: number; frames: number; first?: boolean; la
     <Sequence from={start} durationInFrames={dur} name={id}>
       <Fade id={id} lead={first ? 0 : T} frames={frames} last={!!last}>
         <Sequence from={first ? 0 : T} layout="none">
-          {children}
+          <SceneSpeed.Provider value={speed}>
+            <Stage>{children}</Stage>
+          </SceneSpeed.Provider>
         </Sequence>
       </Fade>
     </Sequence>
   );
+};
+
+/** The 1920x1080 stage every scene is drawn on; scaled into the middle of a tall frame. */
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const L = useLayout();
+  if (!L.vertical) return <>{children}</>;
+  return <div style={{ position: 'absolute', left: L.x, top: L.y, width: 1920, height: 1080, transform: `scale(${L.s})`, transformOrigin: '0 0' }}>{children}</div>;
 };
 
 const Fade: React.FC<{ id: string; lead: number; frames: number; last: boolean; children: React.ReactNode }> = ({ id, lead, frames, last, children }) => {

@@ -1,8 +1,8 @@
-import { AbsoluteFill, interpolate, spring, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate, spring } from 'remotion';
 import { Kicker } from '../components/Kicker';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, easeInOut, prog } from '../lib';
+import { clamp, easeInOut, prog, useSceneFrame } from '../lib';
 
 type Col = 'waiting' | 'ready' | 'working' | 'blocked' | 'done';
 const COLS: [Col, string, string][] = [
@@ -132,7 +132,7 @@ function changedAt(id: string, f: number) {
 }
 
 export const Board = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const snap = stateAt(f);
   const doneCount = snap ? Object.values(snap.col).filter((c) => c === 'done').length : 0;
   const cam = interpolate(f, [0, beat(32)], [0, 1], { ...clamp, easing: easeInOut });

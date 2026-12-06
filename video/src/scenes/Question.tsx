@@ -1,11 +1,11 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, interpolate } from 'remotion';
 import { Spectral, split } from '../components/Glass';
 import { C, F } from '../theme';
 import { beat } from '../timing';
-import { clamp, ease, prog } from '../lib';
+import { clamp, ease, prog, useSceneFrame, useLayout } from '../lib';
 
 const Word: React.FC<{ at: number; children: React.ReactNode; style?: React.CSSProperties }> = ({ at, children, style }) => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const p = prog(f, at, 13);
   return (
     <span
@@ -25,14 +25,15 @@ const Word: React.FC<{ at: number; children: React.ReactNode; style?: React.CSSP
 };
 
 export const Question = () => {
-  const f = useCurrentFrame();
+  const f = useSceneFrame();
   const count = Math.round(interpolate(f, [beat(1), beat(2.75)], [0, 2184], { ...clamp, easing: ease }));
   const dim = prog(f, beat(3.75), 18);
   const zoom = interpolate(f, [0, beat(16)], [1, 1.045], clamp);
   const sweep = prog(f, beat(6.5), 26);
+  const { vertical } = useLayout();
   return (
     <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', fontFamily: F.sans }}>
-      <div style={{ textAlign: 'center', transform: `scale(${zoom})` }}>
+      <div style={{ textAlign: 'center', transform: `scale(${zoom})`, maxWidth: vertical ? 1150 : undefined }}>
         <div style={{ fontSize: 58, fontWeight: 500, letterSpacing: -1.6, color: C.text2, opacity: 1 - dim * 0.22 }}>
           {['Your', 'agent', 'wrote'].map((w, i) => (
             <Word key={w} at={beat(i * 0.33)}>

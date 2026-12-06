@@ -6,7 +6,9 @@
   "scripts": {
     "studio": "remotion studio",
     "render": "remotion render Launch out/devstory-launch.mp4",
-    "still": "remotion still Launch out/frame.png"
+    "still": "remotion still Launch out/frame.png",
+    "hero": "remotion render Hero ../docs/hero.gif --codec=gif --every-nth-frame=4",
+    "vertical": "remotion render LaunchVertical out/devstory-launch-vertical.mp4"
   },
   "dependencies": {
     "@remotion/cli": "4.0.548",
