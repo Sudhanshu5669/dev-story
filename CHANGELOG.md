@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+The board shows who built each ticket and what it cost, and can start and stop a multi-agent run.
+It is also the first npm release with the multi-agent work from 0.3.0, which was tagged but not published.
 
 ### Added
 
