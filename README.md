@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@sudhanshu5669/devstory"><img alt="npm" src="https://img.shields.io/npm/v/@sudhanshu5669/devstory"></a>
   <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="node >= 18.17" src="https://img.shields.io/badge/node-%3E%3D18.17-brightgreen">
+  <img alt="node 18.17+" src="https://img.shields.io/badge/node-%3E%3D18.17-brightgreen">
   <img alt="dependencies: 0" src="https://img.shields.io/badge/dependencies-0-brightgreen">
 </p>
 
