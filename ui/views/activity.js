@@ -5,7 +5,8 @@ import { esc, clock, dayLabel } from '../lib.js';
 const KIND = {
   plan: 'Planned', created: 'Added', started: 'Started', done: 'Done', blocked: 'Blocked', cancelled: 'Cancelled',
   todo: 'Reopened', decision: 'Decision', problem: 'Problem', learning: 'Lesson', note: 'Note', session: 'Session',
-  research: 'Research', profile: 'Levels',
+  research: 'Research', profile: 'Levels', claimed: 'Claimed', released: 'Released', failed: 'Failed', timeout: 'Timed out',
+  rejected: 'Rejected', error: 'Errored',
 };
 
 export function renderActivity(el, { s }) {

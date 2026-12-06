@@ -237,6 +237,28 @@ body[data-view="board"] main, body[data-view="map"] main { display: flex; flex-d
 .badge { display: inline-flex; align-items: center; gap: 4px; }
 .badge .ic { width: 13px; height: 13px; }
 .badge.complete { color: var(--done); }
+.badge.failed { color: var(--blocked); }
+
+/* Multi-agent: who holds a card, and how strong an agent it needs */
+.agent-badge {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 120px; padding: 0 7px 0 2px; border-radius: 999px;
+  background: hsl(var(--hue) 55% 50% / .14); color: hsl(var(--hue) 60% 62%); font-size: 11px; line-height: 16px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+}
+.agent-badge i { display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; background: hsl(var(--hue) 60% 55%); color: #fff; font: 600 8px/1 var(--mono); font-style: normal; }
+@media (prefers-color-scheme: light) { .agent-badge { color: hsl(var(--hue) 60% 34%); } }
+.tier { font: 500 10.5px/16px var(--mono); padding: 0 5px; border-radius: 4px; background: var(--hover); color: var(--text-3); }
+.tier-3 { color: var(--ready); }
+.tier.up { color: var(--blocked); background: color-mix(in srgb, var(--blocked) 12%, transparent); }
+
+.attempts { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.attempts li { padding: 8px 10px; border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--line); }
+.attempts li > * + * { margin-left: 8px; }
+.attempts p { margin: 4px 0 0 !important; }
+.attempts time { font: 11.5px/20px var(--mono); color: var(--text-3); }
+.o-label { font-size: 12px; font-weight: 600; }
+.o-passed .o-label { color: var(--done); }
+.o-failed .o-label, .o-timeout .o-label, .o-rejected .o-label, .o-error .o-label { color: var(--blocked); }
 .card-id { margin-left: auto; font: 11px/16px var(--mono); color: var(--text-3); }
 .card.c-in_progress { box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--working) 45%, transparent); }
 .card.c-in_progress::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 0 2px 2px 0; background: var(--working); }
@@ -549,3 +571,15 @@ body:not([data-view="board"]):not([data-view="map"]).replaying main { padding-bo
     animation: none !important; transition: none !important; scroll-behavior: auto !important;
   }
 }
+
+/* Scores */
+.scores-wrap { width: min(1100px, calc(100% - 40px)); margin: 0 auto 32px; overflow-x: auto; }
+table.scores { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+table.scores th, table.scores td { padding: 8px 10px; text-align: left; white-space: nowrap; }
+table.scores thead th { font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line); }
+table.scores thead th[title] { cursor: help; text-decoration: underline dotted var(--line); text-underline-offset: 3px; }
+table.scores .num { text-align: right; }
+table.scores tbody tr:not(.by-type) { border-top: 1px solid var(--line); }
+table.scores tbody tr:first-child { border-top: 0; }
+table.scores tr.by-type td { padding-top: 0; color: var(--text-2); font-size: 12px; }
+table.scores + p { margin-top: 12px; }

@@ -3,12 +3,20 @@
 import path from 'node:path';
 import { TICKET_TYPES, findCycle } from '../shared/graph.js';
 import {
-  CLOSED, activeTicket, buildOrder, dependentsMap, fileStats, isReady, nextUp, progress,
+  CLOSED, activeTicket, activeTicketFor, buildOrder, isClaimable, dependentsMap, fileStats, isReady, nextUp, progress,
 } from '../shared/reducer.js';
 import {
   DEPTH, LEVELS, LEVEL_LABEL, PRIMER_BRIEF, levelOf, normLevel, profileList, skillKey, ticketLevel, unrated,
 } from '../shared/pacing.js';
 import { lintPlan } from './lint.js';
+import { TIERS, TIER_LABEL, normTier, ticketTier, profileFor } from '../shared/agents.js';
+import { canTake, effectiveTier, pickTicket } from '../shared/routing.js';
+import { loadProfiles } from './agent-profiles.js';
+import { agentFromEnv } from './identity.js';
+
+// True when `devstory run` launched this session for this ticket. The runner records that attempt
+// itself (with tokens, cost and time), so the agent's own tools must not record a second one.
+const launchedFor = (t) => Boolean(t) && agentFromEnv().ticketId === t.id;
 import { openBrowser } from './hub-client.js';
 import { readRemembered, remember } from './learner.js';
 
@@ -78,6 +86,7 @@ export function normalizeTickets(raws, s) {
       concepts: strs(raw.concepts),
       skills: uniqSkills(strs(raw.skills)),
       estimate: normEstimate(raw.estimate),
+      tier: normTier(raw.tier), // null: use the default for the ticket's type
       dependsOn: [],
       _deps: strs(raw.depends_on ?? raw.dependsOn),
     });
@@ -127,6 +136,10 @@ function lintBlock(l) {
 
 // ---------- tool definitions ----------
 
+const TIER_DESCRIPTION =
+  'How hard and risky the ticket is, which decides how strong an agent it goes to: 1 light (tests, docs, chores), 2 standard (implementations, fixes), ' +
+  '3 strong (contracts, foundations, integration, debugging: mistakes there spread). Omit to use the default for the ticket type.';
+
 const TICKET_SCHEMA = {
   type: 'object',
   required: ['title'],
@@ -141,6 +154,7 @@ const TICKET_SCHEMA = {
     concepts: { type: 'array', items: { type: 'string' }, description: 'Engineering concepts a learner meets here, e.g. "abstract base class", "repository pattern", "migrations".' },
     skills: { type: 'array', items: { type: 'string' }, description: 'Technologies and skills from the stack this ticket exercises, e.g. ["PostgreSQL", "SQL"]. The lesson is paced by the learner\'s level in them.' },
     estimate: { type: 'string', enum: ['S', 'M', 'L'], description: 'S ≈ <50 changed lines, M ≈ <200. L means: split it.' },
+    tier: { type: 'integer', enum: TIERS, description: TIER_DESCRIPTION },
   },
 };
 
@@ -175,6 +189,48 @@ export function createTools(ctx) {
       openBrowser(url);
     }
     return url;
+  }
+
+  const me = () => ({ agent: ctx.agent?.id, instance: ctx.agent?.instance });
+
+  /** The caller's agent profile from ~/.devstory/agents.json, read fresh so edits apply without a restart. Null: no gating. */
+  function myProfile() {
+    return profileFor(loadProfiles().profiles, ctx.agent?.id);
+  }
+
+  function startWarnings(s, t) {
+    const warn = [];
+    const unmet = t.dependsOn.map((d) => s.tickets[d]).filter((d) => d && !CLOSED.has(d.status));
+    if (unmet.length) warn.push(`Its dependencies are not done yet: ${unmet.map((d) => `${d.id} ${d.title}`).join('; ')}. Fine if intentional, but the story reads best when foundations come first.`);
+    // Only your own other tickets matter here; another agent's work is theirs.
+    const others = s.inProgress.filter((x) => x !== t.id && (!s.tickets[x].claimedBy || s.tickets[x].claimedBy.agent === me().agent));
+    if (others.length) warn.push(`You also have in progress: ${others.join(', ')}. Edits are now attributed to ${t.id}. Prefer finishing one ticket before starting the next.`);
+    const profile = myProfile();
+    if (profile && !canTake(profile, t)) warn.push(`${t.id} needs a tier ${effectiveTier(t)} agent and you are tier ${profile.tier}. If it gets hard, report_attempt so a stronger agent takes over.`);
+    return warn;
+  }
+
+  function startBrief(s, t, warn, header = '') {
+    return ok([
+      header,
+      `▶ ${line(t)} is in progress.`,
+      t.description ? `Why: ${t.description}` : '',
+      t.acceptance.length ? `Done when:\n${bullets(t.acceptance)}` : '',
+      warn.length ? bullets(warn, '! ') : '',
+      t.type === 'primer' ? PRIMER_BRIEF : '',
+      paceBrief(s, t),
+      'Use log for decisions and problems worth teaching, then complete_ticket (or report_attempt if you cannot finish it).',
+    ]);
+  }
+
+  function pickTicketExcept(s, profile, tried) {
+    const t = pickTicket(s, profile);
+    return t && !tried.has(t.id) ? t : null;
+  }
+
+  /** The caller's own in-progress ticket; on a board nobody has claimed, the last one started. */
+  function myTicket(s) {
+    return activeTicketFor(s, { agent: ctx.agent?.id, instance: ctx.agent?.instance }) || activeTicket(s);
   }
 
   function afterWrite() {
@@ -473,36 +529,163 @@ export function createTools(ctx) {
       name: 'start_ticket',
       description:
         'Mark a ticket in progress right before working on it. Work one ticket at a time, in build order. ' +
-        'File edits made while it is active are attributed to it automatically where the client supports hooks.',
+        'File edits made while it is active are attributed to it automatically where the client supports hooks. ' +
+        'When several agents share the board, starting a ticket claims it for you; prefer claim_next, which also picks a ticket that fits you.',
       inputSchema: {
         type: 'object',
         required: ['id'],
         properties: {
           id: { type: 'string', description: 'Ticket id (e.g. "VB-3") or key.' },
           approach: { type: 'string', description: '1-2 sentences on how you will build it.' },
+          force: { type: 'boolean', description: 'Take the ticket over even though another agent holds it (e.g. its session crashed). Recorded in the history.' },
         },
       },
-      handler: async ({ id, approach } = {}) => {
+      handler: async ({ id, approach, force } = {}) => {
         if (!store.exists()) return fail('No plan yet. Call plan first.');
         const s = store.state();
         const t = findTicket(s, id);
         if (!t) return fail(notFound(s, id));
         if (t.status === 'done') return fail(`${t.id} is already done. To rework it, call update_ticket with status "todo" and a reason (it is marked reopened), or add a new ticket.`);
         if (t.status === 'cancelled') return fail(`${t.id} was cancelled. Reopen it with update_ticket status "todo" first.`);
+        const events = [];
         const warn = [];
-        const unmet = t.dependsOn.map((d) => s.tickets[d]).filter((d) => d && !CLOSED.has(d.status));
-        if (unmet.length) warn.push(`Its dependencies are not done yet: ${unmet.map((d) => `${d.id} ${d.title}`).join('; ')}. Fine if intentional, but the story reads best when foundations come first.`);
-        const others = s.inProgress.filter((x) => x !== t.id);
-        if (others.length) warn.push(`Also in progress: ${others.join(', ')}. Edits are now attributed to ${t.id}. Prefer finishing one ticket before starting the next.`);
-        store.append({ type: 'ticket.started', ticketId: t.id, approach: str(approach) });
+        const c = t.claimedBy;
+        if (c && c.instance !== me().instance) {
+          if (c.agent === me().agent) {
+            events.push({ type: 'ticket.released', ticketId: t.id, reason: `taken over by a new ${c.agent} session` });
+            warn.push(`${t.id} was held by an earlier ${c.agent} session (${c.instance}); you have taken it over.`);
+          } else if (force) {
+            events.push({ type: 'ticket.released', ticketId: t.id, reason: `taken over by ${me().agent}` });
+            warn.push(`${t.id} was held by ${c.agent}; you have taken it over. Tell the user, in case that agent is still working on it.`);
+          } else {
+            return fail(`${t.id} is held by ${c.agent} (session ${c.instance}). Call claim_next for other work, or start_ticket with force: true if that agent has stopped.`);
+          }
+        }
+        warn.push(...startWarnings(s, t));
+        events.push({ type: 'ticket.started', ticketId: t.id, approach: str(approach), ...me() });
+        store.append(...events);
+        return startBrief(s, t, warn);
+      },
+    },
+
+    {
+      name: 'claim_next',
+      description:
+        'Take your next ticket when several agents share the board. Picks the ready ticket that best fits you (the hardest one within your tier, ' +
+        'from ~/.devstory/agents.json; with no profile, simply the next in build order), claims it so no other agent takes it, starts it, ' +
+        'and returns what start_ticket returns. Pass id to claim a specific ticket instead.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Claim this ticket instead of letting devstory pick.' },
+          approach: { type: 'string', description: '1-2 sentences on how you will build it.' },
+        },
+      },
+      handler: async ({ id, approach } = {}) => {
+        if (!store.exists()) return fail('No plan yet. Call plan first.');
+        const profile = myProfile();
+        let s = store.state();
+        const mine = activeTicketFor(s, me());
+        if (mine && mine.claimedBy?.instance === me().instance) {
+          return fail(`You are already working on ${line(mine)}. Finish it with complete_ticket, give up with report_attempt, or hand it back with release_ticket first.`);
+        }
+        if (id) {
+          const t = findTicket(s, id);
+          if (!t) return fail(notFound(s, id));
+          if (!isClaimable(s, t)) return fail(`${t.id} can't be claimed: ${whyNotClaimable(s, t)}.`);
+          if (!canTake(profile, t)) return fail(`${t.id} needs a tier ${effectiveTier(t)} agent and your profile "${profile.id}" is tier ${profile.tier}. Leave it for a stronger agent, or call claim_next without id.`);
+        }
+        // Optimistic claim: append, then re-read to see whether we won. Another agent may have
+        // claimed the same ticket a moment earlier; then try the next one.
+        const tried = new Set();
+        for (let round = 0; round < 5; round++) {
+          const t = id ? findTicket(s, id) : pickTicketExcept(s, profile, tried);
+          if (!t) break;
+          tried.add(t.id);
+          store.append({ type: 'ticket.claimed', ticketId: t.id, ...me() });
+          s = store.state();
+          const won = s.tickets[t.id].claimedBy?.instance === me().instance;
+          if (!won) {
+            if (id) return fail(`${t.id} was claimed by ${s.tickets[t.id].claimedBy?.agent} a moment before you. Call claim_next without id for other work.`);
+            continue;
+          }
+          const t2 = s.tickets[t.id];
+          const warn = startWarnings(s, t2);
+          store.append({ type: 'ticket.started', ticketId: t.id, approach: str(approach), ...me() });
+          return startBrief(s, t2, warn, `Claimed for ${me().agent}${profile ? ` (tier ${profile.tier})` : ''}; ticket needs tier ${effectiveTier(t2)}.`);
+        }
+        return ok(nothingToClaim(s, profile));
+      },
+    },
+
+    {
+      name: 'release_ticket',
+      description:
+        'Hand a ticket you hold back to the pool without counting it as a failure (e.g. you were interrupted or it belongs to another agent). ' +
+        'To give up because it is not working, use report_attempt instead so the ticket can escalate to a stronger agent.',
+      inputSchema: {
+        type: 'object',
+        required: ['reason'],
+        properties: {
+          id: { type: 'string', description: 'Defaults to the ticket you are working on.' },
+          reason: { type: 'string' },
+          force: { type: 'boolean', description: 'Release a ticket held by another agent (e.g. its session crashed).' },
+        },
+      },
+      handler: async ({ id, reason, force } = {}) => {
+        if (!store.exists()) return fail('No plan yet. Call plan first.');
+        if (!str(reason)) return fail('reason is required; it goes in the ticket history.');
+        const s = store.state();
+        const t = id ? findTicket(s, id) : activeTicketFor(s, me());
+        if (!t) return fail(id ? notFound(s, id) : 'You hold no ticket. Pass id.');
+        const c = t.claimedBy;
+        if (!c) return fail(`${t.id} isn't held by anyone.`);
+        const mineNow = c.instance === me().instance;
+        if (!mineNow && !force) return fail(`${t.id} is held by ${c.agent} (session ${c.instance}). Pass force: true only if that agent has stopped.`);
+        const events = [{ type: 'ticket.released', ticketId: t.id, reason: str(reason), ...(mineNow ? { instance: me().instance } : {}) }];
+        if (t.status === 'in_progress') events.push({ type: 'ticket.status', ticketId: t.id, status: 'todo', reason: `released: ${str(reason)}` });
+        store.append(...events);
+        afterWrite();
+        return ok(`Released ${t.id}; it is back in the pool.`);
+      },
+    },
+
+    {
+      name: 'report_attempt',
+      description:
+        "Give up on a ticket you can't finish: tests keep failing, you are stuck, or the task is beyond you. Records a failed attempt and puts the ticket back in the pool. " +
+        'After repeated failures the ticket needs a stronger agent, so be honest: a false "done" costs more than a reported failure.',
+      inputSchema: {
+        type: 'object',
+        required: ['reason'],
+        properties: {
+          id: { type: 'string', description: 'Defaults to the ticket you are working on.' },
+          outcome: { type: 'string', enum: ['failed', 'timeout', 'error'], description: 'Default failed.' },
+          reason: { type: 'string', description: 'What went wrong, specifically enough that the next agent can avoid it.' },
+        },
+      },
+      handler: async ({ id, outcome, reason } = {}) => {
+        if (!store.exists()) return fail('No plan yet. Call plan first.');
+        if (!str(reason)) return fail('reason is required: the next agent learns from it.');
+        const s = store.state();
+        const t = id ? findTicket(s, id) : activeTicketFor(s, me());
+        if (!t) return fail(id ? notFound(s, id) : 'You hold no ticket. Pass id.');
+        if (CLOSED.has(t.status)) return fail(`${t.id} is ${t.status}.`);
+        const oc = ['failed', 'timeout', 'error'].includes(outcome) ? outcome : 'failed';
+        if (launchedFor(t)) {
+          store.append({ type: 'ticket.note', kind: 'problem', ticketId: t.id, text: `Attempt ${oc}: ${str(reason)}` });
+          return ok([
+            `Noted. devstory run launched you for ${t.id}, so it records this attempt when you finish.`,
+            `End your final message with: DEVSTORY_RESULT: failed ${str(reason)}`,
+          ]);
+        }
+        store.append({ type: 'ticket.attempt', ticketId: t.id, outcome: oc, reason: str(reason), ...me() });
+        const s2 = afterWrite();
+        const t2 = s2.tickets[t.id];
+        const need = effectiveTier(t2);
         return ok([
-          `▶ ${line(t)} is in progress.`,
-          t.description ? `Why: ${t.description}` : '',
-          t.acceptance.length ? `Done when:\n${bullets(t.acceptance)}` : '',
-          warn.length ? bullets(warn, '! ') : '',
-          t.type === 'primer' ? PRIMER_BRIEF : '',
-          paceBrief(s, t),
-          'Use log for decisions and problems worth teaching, then complete_ticket.',
+          `Recorded: ${t.id} ${oc} (${t2.failures} failed attempt${t2.failures === 1 ? '' : 's'} so far). It is back in the pool and now needs a tier ${need} agent.`,
+          'Call claim_next for something else.',
         ]);
       },
     },
@@ -526,7 +709,7 @@ export function createTools(ctx) {
         if (!store.exists()) return fail('No plan yet. Call plan first.');
         if (!str(text)) return fail('text is required.');
         const s = store.state();
-        const t = ticket_id ? findTicket(s, ticket_id) : activeTicket(s);
+        const t = ticket_id ? findTicket(s, ticket_id) : myTicket(s);
         if (ticket_id && !t) return fail(notFound(s, ticket_id));
         const k = ['decision', 'problem', 'learning', 'note'].includes(kind) ? kind : 'note';
         store.append({
@@ -596,7 +779,7 @@ export function createTools(ctx) {
       handler: async (args = {}) => {
         if (!store.exists()) return fail('No plan yet. Call plan first.');
         const s = store.state();
-        const t = findTicket(s, args.id) || (!args.id ? activeTicket(s) : null);
+        const t = findTicket(s, args.id) || (!args.id ? myTicket(s) : null);
         if (!t) return fail(notFound(s, args.id));
         if (t.status === 'cancelled') return fail(`${t.id} is cancelled. Reopen it with update_ticket status "todo" first.`);
         const amending = t.status === 'done';
@@ -624,7 +807,8 @@ export function createTools(ctx) {
           followups: strs(args.followups),
         };
         const events = [];
-        if (t.status !== 'in_progress' && !amending) events.push({ type: 'ticket.started', ticketId: t.id, implicit: true });
+        if (t.status !== 'in_progress' && !amending) events.push({ type: 'ticket.started', ticketId: t.id, implicit: true, ...me() });
+        if (!amending && !launchedFor(t)) events.push({ type: 'ticket.attempt', ticketId: t.id, outcome: 'passed', ...me() });
         events.push({ type: 'ticket.completed', ticketId: t.id, completion });
         store.append(...events);
         const s2 = afterWrite();
@@ -670,6 +854,7 @@ export function createTools(ctx) {
           module: { type: 'string' },
           type: { type: 'string', enum: TICKET_TYPES },
           estimate: { type: 'string', enum: ['S', 'M', 'L'] },
+          tier: { type: 'integer', enum: TIERS, description: TIER_DESCRIPTION },
           concepts: { type: 'array', items: { type: 'string' } },
           skills: { type: 'array', items: { type: 'string' } },
           depends_on: { type: 'array', items: { type: 'string' } },
@@ -686,6 +871,10 @@ export function createTools(ctx) {
         if (args.skills !== undefined) changes.skills = uniqSkills(strs(args.skills));
         if (args.type !== undefined) changes.type = normType(args.type);
         if (args.estimate !== undefined) changes.estimate = normEstimate(args.estimate);
+        if (args.tier !== undefined) {
+          if (!normTier(args.tier)) return fail(`tier must be 1 (light), 2 (standard) or 3 (strong), got ${JSON.stringify(args.tier)}.`);
+          changes.tier = normTier(args.tier);
+        }
         if (args.depends_on !== undefined) {
           const deps = [];
           for (const ref of strs(args.depends_on)) {
@@ -733,7 +922,7 @@ export function createTools(ctx) {
           if (!t) return fail(notFound(s, ticket_id));
           return ok(ticketDetail(s, t));
         }
-        return ok(overview(s, await hub.url()));
+        return ok([overview(s, await hub.url()), agentLine(ctx.agent)]);
       },
     },
 
@@ -788,6 +977,31 @@ function storyTips(lesson, level) {
 
 // ---------- text views ----------
 
+function whyNotClaimable(s, t) {
+  if (t.claimedBy) return `it is held by ${t.claimedBy.agent} (session ${t.claimedBy.instance})`;
+  if (t.status !== 'todo') return `it is ${t.status.replace('_', ' ')}`;
+  const open = t.dependsOn.map((d) => s.tickets[d]).filter((d) => d && !CLOSED.has(d.status));
+  return `it is waiting on ${open.map((d) => d.id).join(', ')}`;
+}
+
+function nothingToClaim(s, profile) {
+  const ready = buildOrder(s).map((id) => s.tickets[id]).filter((t) => isClaimable(s, t));
+  const tooHard = profile ? ready.filter((t) => !canTake(profile, t)) : [];
+  const held = Object.values(s.tickets).filter((t) => t.claimedBy && !CLOSED.has(t.status));
+  const out = ['Nothing for you to claim right now.'];
+  if (tooHard.length) out.push(`${tooHard.length} ready ticket(s) need a stronger agent than your tier ${profile.tier}: ${tooHard.slice(0, 5).map((t) => `${t.id} (tier ${effectiveTier(t)})`).join(', ')}.`);
+  if (held.length) out.push(`Held by other agents: ${held.slice(0, 8).map((t) => `${t.id} (${t.claimedBy.agent})`).join(', ')}.`);
+  const waiting = buildOrder(s).map((id) => s.tickets[id]).filter((t) => t.status === 'todo' && !isReady(s, t));
+  if (waiting.length) out.push(`${waiting.length} ticket(s) are waiting on dependencies; try again when the work above finishes.`);
+  if (!tooHard.length && !held.length && !waiting.length) out.push('Every ticket is done or blocked. Call status for the full picture.');
+  return out.join('\n');
+}
+
+function agentLine(agent) {
+  if (!agent) return '';
+  return `You are agent "${agent.id}"${agent.client ? ` (${agent.client})` : ''}, session ${agent.instance}.`;
+}
+
 function relPath(root, p) {
   let f = str(p);
   if (!f) return '';
@@ -830,7 +1044,9 @@ function overview(s, url) {
 }
 
 function ticketDetail(s, t) {
-  const out = [`${line(t)} (status: ${t.status}${t.statusReason ? `: ${t.statusReason}` : ''}, estimate ${t.estimate}, plan ${t.planId})`];
+  const tier = ticketTier(t);
+  const tierText = `tier ${tier} (${TIER_LABEL[tier]}${t.tier ? '' : `, default for ${t.type}`})`;
+  const out = [`${line(t)} (status: ${t.status}${t.statusReason ? `: ${t.statusReason}` : ''}, estimate ${t.estimate}, ${tierText}, plan ${t.planId})`];
   const pace = paceBrief(s, t);
   if (pace) out.push(pace);
   if (t.description) out.push(`Why: ${t.description}`);

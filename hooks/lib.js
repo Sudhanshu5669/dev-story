@@ -18,7 +18,8 @@ export async function readInput() {
 
 /** The devstory store for this hook call, or null when devstory isn't in use in this project. */
 export function storeFor(input) {
-  const start = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+  // DEVSTORY_ROOT first: a launched agent works in a git worktree but must write to the main checkout's log.
+  const start = process.env.DEVSTORY_ROOT || process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   const root = findProjectRoot(start);
   return root ? new Store(root) : null;
 }

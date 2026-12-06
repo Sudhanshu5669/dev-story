@@ -5,7 +5,7 @@ import readline from 'node:readline';
 
 const KNOWN_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
-export function serveStdio({ name, version, instructions, tools, prompts = [], input = process.stdin, output = process.stdout, onClose }) {
+export function serveStdio({ name, version, instructions, tools, prompts = [], input = process.stdin, output = process.stdout, onClose, onInitialize }) {
   const toolMap = new Map(tools.map((t) => [t.name, t]));
   const promptMap = new Map(prompts.map((p) => [p.name, p]));
   const send = (msg) => output.write(JSON.stringify(msg) + '\n');
@@ -23,6 +23,7 @@ export function serveStdio({ name, version, instructions, tools, prompts = [], i
     try {
       switch (method) {
         case 'initialize': {
+          onInitialize?.(params); // e.g. learn who the client is from params.clientInfo
           const requested = params.protocolVersion;
           return reply(id, {
             protocolVersion: KNOWN_VERSIONS.includes(requested) ? requested : KNOWN_VERSIONS[0],

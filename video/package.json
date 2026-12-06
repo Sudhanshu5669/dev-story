@@ -1,0 +1,22 @@
+{
+  "name": "devstory-video",
+  "private": true,
+  "description": "The devstory launch video, built with Remotion.",
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render Launch out/devstory-launch.mp4",
+    "still": "remotion still Launch out/frame.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/media-utils": "4.0.548",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.8",
+    "typescript": "5.8.3"
+  }
+}

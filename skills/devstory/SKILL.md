@@ -74,6 +74,7 @@ project, testing it, and shipping it belong in the plan when the user will need 
 | skills | Technologies from the stack this ticket exercises. Drives the pacing. |
 | concepts | What a learner meets: "repository pattern", "backpressure", "migrations". |
 | estimate | S (<~50 lines) or M (<~200). L means split it. |
+| tier | How strong an agent the ticket needs when several agents share the board: 1 light (tests, docs, chores), 2 standard (implementations, fixes), 3 strong (contracts, foundations, integration, tricky debugging). Omit it to use the default for the type; raise it for risky work, lower it for trivial work. |
 
 A good plan for a mid-sized task has 5-15 tickets. The server rejects dependency cycles and warns about
 oversized tickets, implementations that skip their interface, modules that depend on each other in a loop,
@@ -88,6 +89,18 @@ plans with no tests, and beginner skills with no primer. Record real trade-offs 
 - `log` as you go, 1-3 sentences each: `decision` (with `alternatives`), `problem` (symptom → cause → fix), `learning`.
 - Verify against the acceptance criteria (run the tests or build) before completing.
 - Lost track (new session, context compacted)? Call `status`.
+
+## Sharing the board with other agents
+
+When other agents work on the same board (several sessions open, or `devstory run` launching them):
+
+- Take work with `claim_next`, not by picking a ticket yourself. It gives you the hardest ready ticket your
+  tier can handle and makes sure no other agent has it. Pass `id` to claim a specific one.
+- Can't finish? `report_attempt` with the specific reason, never a `complete_ticket` that isn't true. The
+  ticket goes to a stronger agent, and your reason is shown to it.
+- Stopping without finishing or failing (out of time, wrong ticket)? `release_ticket`.
+- Launched by `devstory run` (your prompt asks for a `DEVSTORY_RESULT` line)? Work only on that ticket, commit on the current branch,
+  and end your final message with the `DEVSTORY_RESULT` line the prompt asks for.
 
 ## Writing the lesson (complete_ticket)
 

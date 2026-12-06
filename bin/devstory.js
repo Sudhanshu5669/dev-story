@@ -2,11 +2,14 @@
 // devstory CLI
 //   devstory setup [agent]       connect an agent: codex, claude, antigravity, gemini, cursor, other (--write edits its config)
 //   devstory init [dir]          write the devstory workflow into the project's agent instruction files (--agent <name>)
+//   devstory agents [init]       list agent profiles, or create a starter ~/.devstory/agents.json
 //   devstory mcp                 run the MCP server on stdio (what agents launch)
 //   devstory ui [dir]            start/attach the hub and open the board
 //   devstory demo [--live]       seed a sample project and open it (--live replays it in real time)
 //   devstory status [dir]        print the board for a project
 //   devstory export [dir] [out]  write the build story as Markdown
+//   devstory scores [dir]        how each agent has done: passes, failures, tokens, cost
+//   devstory run [dir]           hand ready tickets to agents in worktrees (--dry-run, --review, --max-parallel N, --timeout MIN, --max-attempts N)
 //   devstory hub                 run the hub in the foreground (internal)
 
 import fs from 'node:fs';
@@ -14,9 +17,13 @@ import path from 'node:path';
 
 const [cmd = 'help', ...args] = process.argv.slice(2);
 const flags = new Set(args.filter((a) => a.startsWith('--')));
-const agentFlag = args.indexOf('--agent');
-const agentArg = agentFlag >= 0 ? args[agentFlag + 1] : null;
-const positional = args.filter((a, i) => !a.startsWith('--') && !(agentFlag >= 0 && i === agentFlag + 1));
+const VALUE_FLAGS = ['--agent', '--max-parallel', '--timeout', '--max-attempts'];
+const flagValue = (name) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : null;
+};
+const agentArg = flagValue('--agent');
+const positional = args.filter((a, i) => !a.startsWith('--') && !VALUE_FLAGS.includes(args[i - 1]));
 
 async function main() {
   switch (cmd) {
@@ -57,6 +64,29 @@ async function main() {
       if (!files.length) return console.log('Claude Code gets the workflow from the devstory plugin; nothing to write.');
       for (const line of writeInstructions(root, files)) console.log(line);
       console.log('Re-run any time to refresh the devstory section; text outside it is kept.');
+      return;
+    }
+
+    case 'agents': {
+      const { loadProfiles, formatProfiles, writeStarter } = await import('../server/agent-profiles.js');
+      if (positional[0] === 'init') {
+        const r = writeStarter({ force: flags.has('--force') });
+        const seen = Object.keys(r.found);
+        if (!r.written) {
+          console.log(`${r.file} already exists; not overwriting (use --force to replace it).`);
+          return;
+        }
+        console.log(`Found on PATH: ${seen.length ? seen.join(', ') : 'none of claude, codex, gemini, agy'}.`);
+        console.log(`Wrote ${r.file} with ${r.agents.length} agent(s).\n`);
+        console.log(formatProfiles(loadProfiles(r.file)));
+        console.log('\nNext: set each tier to how hard a ticket you trust that agent with, add "model" and "cost" ' +
+          '({ "inputPerMTok": n, "outputPerMTok": n } or "subscription"), and check "clients": ' +
+          'ask each agent for devstory status and copy the name after "You are agent".');
+        return;
+      }
+      const r = loadProfiles();
+      console.log(formatProfiles(r));
+      if (r.errors.length) process.exitCode = 1;
       return;
     }
 
@@ -122,6 +152,59 @@ async function main() {
       return;
     }
 
+    case 'scores': {
+      const { Store } = await import('../server/store.js');
+      const { resolveRoot } = await import('../server/paths.js');
+      const { loadProfiles } = await import('../server/agent-profiles.js');
+      const { scoreboard, formatScoreboard } = await import('../shared/scoreboard.js');
+      const store = new Store(resolveRoot(positional[0] || process.cwd()));
+      if (!store.exists()) throw new Error(`no devstory log under ${store.root}`);
+      console.log(formatScoreboard(scoreboard(store.state(), loadProfiles().profiles)));
+      return;
+    }
+
+    case 'run': {
+      const { resolveRoot } = await import('../server/paths.js');
+      const { loadProfiles } = await import('../server/agent-profiles.js');
+      const { runBoard } = await import('../server/run.js');
+      await import('../server/adapters/all.js');
+      const loaded = loadProfiles();
+      for (const e of loaded.errors) console.error(`agents.json: ${e}`);
+      const num = (name, fallback) => {
+        const v = flagValue(name);
+        if (v == null) return fallback;
+        const n = Number(v);
+        if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} needs a positive number, got "${v}"`);
+        return n;
+      };
+      const ac = new AbortController();
+      process.on('SIGINT', () => {
+        if (ac.signal.aborted) process.exit(130);
+        console.log('\nStopping: killing running agents (Ctrl-C again to quit now)...');
+        ac.abort();
+      });
+      const minutes = num('--timeout', null);
+      const root = resolveRoot(positional[0] || process.cwd());
+      let review = null;
+      if (flags.has('--review')) {
+        const { makeReviewer } = await import('../server/review.js');
+        const { Store } = await import('../server/store.js');
+        review = makeReviewer({ root, store: new Store(root), profiles: loaded.profiles, timeoutMs: minutes == null ? undefined : minutes * 60_000, out: console.log });
+      }
+      const r = await runBoard({
+        root,
+        profiles: loaded.profiles,
+        review,
+        dryRun: flags.has('--dry-run'),
+        maxParallel: num('--max-parallel', 2),
+        maxAttempts: num('--max-attempts', undefined),
+        timeoutMs: minutes == null ? undefined : minutes * 60_000,
+        signal: ac.signal,
+      });
+      if (!r.dryRun && (r.blockedTickets.length || r.cancelled)) process.exitCode = 1;
+      return;
+    }
+
     case 'export': {
       const { Store } = await import('../server/store.js');
       const { resolveRoot } = await import('../server/paths.js');
@@ -135,7 +218,7 @@ async function main() {
     }
 
     default:
-      console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+      console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split(/\r?\n/).slice(1).filter((l, i, all) => all.slice(0, i + 1).every((x) => x.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   }
 }
 

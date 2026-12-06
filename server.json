@@ -6,12 +6,12 @@
     "url": "https://github.com/Sudhanshu5669/dev-story",
     "source": "github"
   },
-  "version": "0.2.2",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@sudhanshu5669/devstory",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       }

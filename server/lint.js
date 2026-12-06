@@ -3,6 +3,7 @@
 
 import { findCycle, reaches } from '../shared/graph.js';
 import { levelOf, skillKey } from '../shared/pacing.js';
+import { MAX_TIER, defaultTier } from '../shared/agents.js';
 
 /**
  * @param {object} p
@@ -34,6 +35,9 @@ export function lintPlan({ state, tickets, modules = [], isPlan = true }) {
     if (t.acceptance.length > 6) warnings.push(`${label} has ${t.acceptance.length} acceptance criteria. It is probably several tickets in disguise.`);
     if (t.estimate === 'L') warnings.push(`${label} is estimated L. Split it into S/M tickets that each own one responsibility.`);
     if ((t.title.match(/\band\b|&|\+/gi) || []).length >= 2) warnings.push(`${label} joins several concerns in its title. One ticket, one responsibility.`);
+    if (t.tier && t.tier < MAX_TIER && defaultTier(t.type) === MAX_TIER) {
+      warnings.push(`${label} is ${t.type} work set to tier ${t.tier}. Mistakes in ${t.type} work spread to every ticket built on it, so give it tier 3 unless it is truly trivial.`);
+    }
     if (!t.module) hints.push(`${label} has no module. Tag tickets with the module they belong to so the architecture map stays readable.`);
   }
 

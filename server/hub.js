@@ -207,6 +207,12 @@ export async function startHub({ port = Number(process.env.DEVSTORY_PORT) || DEF
       if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
 
       if (p === '/api/health') return json(res, { app: 'devstory', version: VERSION, pid: process.pid, port: actualPort, projects: projects.size });
+      if (p === '/api/agents') {
+        // The scoreboard needs tiers and prices. Read fresh, so edits to agents.json show on reload.
+        const { loadProfiles } = await import('./agent-profiles.js');
+        const r = loadProfiles();
+        return json(res, { profiles: r.profiles.map(({ id, cli, vendor, model, tier, cost, clients, experimental }) => ({ id, cli, vendor, model, tier, cost, clients, experimental })) });
+      }
       if (p === '/api/projects') {
         const list = [...projects.values()].map(summary).sort((a, b) => String(b.lastTs).localeCompare(String(a.lastTs)));
         return json(res, list);

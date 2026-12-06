@@ -3,8 +3,17 @@
 import { columnOf, dependentsMap, fileStats } from '/shared/reducer.js';
 import { levelOf, ticketLevel } from '/shared/pacing.js';
 import { esc, inline, paras, clock, diff, span, label, paceNote, skillChip, statusIcon, ICON, LIST_LABEL, NOTE_LABEL } from '../lib.js';
+import { TIER_LABEL, ticketTier } from '/shared/agents.js';
+import { effectiveTier } from '/shared/routing.js';
+import { fmtTok, fmtDur } from '/shared/scoreboard.js';
+import { agentBadge } from './board.js';
 
-const HISTORY = { created: 'Created', started: 'Started', updated: 'Edited', done: 'Completed', amended: 'Record updated', blocked: 'Blocked', cancelled: 'Cancelled', todo: 'Reopened' };
+const HISTORY = {
+  created: 'Created', started: 'Started', updated: 'Edited', done: 'Completed', amended: 'Record updated', blocked: 'Blocked', cancelled: 'Cancelled', todo: 'Reopened',
+  claimed: 'Claimed', 'claim-lost': 'Claim lost', released: 'Released', 'attempt-passed': 'Attempt passed', 'attempt-failed': 'Attempt failed',
+  'attempt-timeout': 'Attempt timed out', 'attempt-rejected': 'Rejected in review', 'attempt-error': 'Attempt errored',
+};
+const OUTCOME = { passed: 'Passed', failed: 'Failed', timeout: 'Timed out', rejected: 'Rejected in review', error: 'Errored' };
 
 export function renderCard(el, { s, app }) {
   const t = s.tickets[app.selected];
@@ -60,6 +69,17 @@ export function renderCard(el, { s, app }) {
                 </div>`).join('')}
             </section>` : ''}
 
+          ${t.attempts?.length ? `
+            <section>
+              <h3>Attempts</h3>
+              <ol class="attempts">${t.attempts.map((a) => `
+                <li class="o-${a.outcome}">
+                  <span class="o-label">${OUTCOME[a.outcome] || a.outcome}</span>${a.agent ? agentBadge({ agent: a.agent, instance: a.instance }) : ''}<time>${clock(a.ts)}</time>
+                  ${a.reason ? `<p>${inline(a.reason)}</p>` : ''}
+                  ${usageLine(a)}
+                </li>`).join('')}</ol>
+            </section>` : ''}
+
           <section>
             <h3>Activity</h3>
             <ol class="history">${t.history.map((h) => `<li><time>${clock(h.ts)}</time><span>${HISTORY[h.kind] || h.kind}${h.text ? ` — ${inline(h.text)}` : ''}</span></li>`).join('')}</ol>
@@ -75,11 +95,28 @@ export function renderCard(el, { s, app }) {
           ${concepts.length ? `<h4>Concepts</h4><div class="tags">${concepts.map((k) => `<span>${esc(k)}</span>`).join('')}</div>` : ''}
           ${c.verify ? `<h4>How to check it</h4><p class="small">${inline(c.verify)}</p>` : ''}
           <h4>Details</h4>
-          <dl class="facts"><dt>Size</dt><dd>${t.estimate}</dd>${t.planId ? `<dt>Plan</dt><dd>${t.planId}</dd>` : ''}${t.reopened ? `<dt>Reopened</dt><dd>${t.reopened}×</dd>` : ''}</dl>
+          <dl class="facts"><dt>Size</dt><dd>${t.estimate}</dd>${tierFacts(t)}${t.claimedBy && !['done', 'cancelled'].includes(t.status) ? `<dt>Held by</dt><dd>${agentBadge(t.claimedBy)}</dd>` : ''}${t.planId ? `<dt>Plan</dt><dd>${t.planId}</dd>` : ''}${t.reopened ? `<dt>Reopened</dt><dd>${t.reopened}×</dd>` : ''}</dl>
         </aside>
       </div>
     </div>`;
 }
+
+function tierFacts(t) {
+  const planned = ticketTier(t);
+  const need = effectiveTier(t);
+  const source = t.tier ? '' : ` <span class="muted">(default for ${esc(t.type)})</span>`;
+  return `<dt>Tier</dt><dd>${planned} ${TIER_LABEL[planned]}${source}${need > planned ? `<br>now ${need} after ${t.failures} failures` : ''}</dd>`;
+}
+
+function usageLine(a) {
+  const bits = [];
+  const u = a.usage || {};
+  if (u.inputTokens || u.outputTokens) bits.push(`${fmtTok(u.inputTokens)} in · ${fmtTok(u.outputTokens)} out`);
+  if (typeof u.costUsd === 'number') bits.push(`$${u.costUsd < 0.01 ? u.costUsd.toFixed(4) : u.costUsd.toFixed(2)}`);
+  if (a.durationMs) bits.push(fmtDur(a.durationMs));
+  return bits.length ? `<p class="muted small">${bits.join(' · ')}</p>` : '';
+}
+
 
 function mini(s, ids) {
   return `<ul class="mini">${ids.map((id) => {

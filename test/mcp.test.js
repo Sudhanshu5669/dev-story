@@ -19,7 +19,7 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
 
     const list = await c.request('tools/list', {});
     const names = list.result.tools.map((t) => t.name);
-    for (const n of ['research', 'learner_profile', 'plan', 'add_tickets', 'start_ticket', 'log', 'complete_ticket', 'update_ticket', 'status', 'open_board']) {
+    for (const n of ['research', 'learner_profile', 'plan', 'add_tickets', 'start_ticket', 'log', 'complete_ticket', 'update_ticket', 'status', 'open_board', 'claim_next', 'release_ticket', 'report_attempt']) {
       assert.ok(names.includes(n), `missing tool ${n}`);
     }
 
@@ -101,7 +101,7 @@ test('MCP server: full ticket lifecycle over stdio', async () => {
     assert.equal(r.isError, false);
     assert.match(r.text, /missing keys fail fast/);
     assert.match(r.text, /Pace: beginner in Python\. Teach from zero/);
-    assert.match(r.text, new RegExp(`Also in progress: ${id(3)}`));
+    assert.match(r.text, new RegExp(`You also have in progress: ${id(3)}`));
 
     r = await c.call('log', { kind: 'decision', text: 'Use a schema validator', alternatives: ['hand-rolled checks'] });
     assert.match(r.text, new RegExp(`decision on ${id(1)}`));

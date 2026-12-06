@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.3.0
+
+Several agents can now share one board, and devstory can launch them itself.
+
+### Added
+
+- **Agent profiles.** `~/.devstory/agents.json` lists your agents with a tier (1 light, 2 standard,
+  3 strong), a price per million tokens or `"subscription"`, and how many tickets each may run at once.
+  `devstory agents init` writes a starter for the CLIs on your PATH; `devstory agents` checks it.
+- **Ticket tiers.** Plans give each ticket the tier of agent it needs (defaults by ticket type), and the
+  plan review warns about risky work set too low.
+- **Claims.** `claim_next`, `release_ticket` and `report_attempt` let several sessions work one board
+  without taking the same ticket. Agents are identified by `DEVSTORY_AGENT` or their MCP client name,
+  and edits are attributed to the editing agent's own ticket.
+- **Escalation.** Every two failed attempts raise the tier a ticket needs, so it moves to a stronger agent,
+  and the next agent is told why earlier attempts failed.
+- **`devstory run`.** Hands ready tickets to the cheapest agent strong enough, runs each in its own git
+  worktree, merges passed work one ticket at a time with `--no-ff`, blocks tickets on merge conflicts or
+  after too many failures, and stops every agent on Ctrl-C. `--dry-run` explains each assignment.
+  Adapters for Claude Code and Codex (checked against real runs) and Gemini CLI and agy (from their docs;
+  agy is experimental). Launched agents run in each CLI's safe mode unless a profile sets `skipApprovals`.
+- **Cross-vendor review.** `devstory run --review` has an agent from another vendor approve or reject
+  each ticket before it's merged; a rejection sends the ticket back with the reviewer's reasons.
+- **Scoreboard.** A Scores tab on the board and `devstory scores` show each agent's passes, first-try
+  rate, failures, rejections, hand-offs, tokens, cost and cost per passed ticket. With enough history,
+  routing uses it to choose between agents on the same tier.
+
+### Changed
+
+- The board shows who holds each ticket, its tier (with an arrow when escalated) and failed attempts, and
+  the ticket card lists every attempt with its cost.
+- The edit hook records files edited inside a launched agent's worktree at their project paths.
+
 ## 0.2.2
 
 - Listed on the official MCP Registry as `io.github.Sudhanshu5669/devstory`. The registry name is

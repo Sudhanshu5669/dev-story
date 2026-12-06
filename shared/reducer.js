@@ -7,8 +7,10 @@ import { normLevel, skillKey } from './pacing.js';
 
 export const CLOSED = new Set(['done', 'cancelled']);
 export const COLUMNS = ['backlog', 'ready', 'in_progress', 'blocked', 'done'];
+export const ATTEMPT_OUTCOMES = ['passed', 'failed', 'timeout', 'rejected', 'error'];
+const OUTCOME_VERB = { failed: 'failed', timeout: 'timed out', rejected: 'was rejected in review', error: 'errored' };
 const FEED_LIMIT = 2000;
-const UPDATABLE = ['title', 'description', 'acceptance', 'module', 'type', 'estimate', 'concepts', 'skills', 'dependsOn'];
+const UPDATABLE = ['title', 'description', 'acceptance', 'module', 'type', 'estimate', 'tier', 'concepts', 'skills', 'dependsOn'];
 
 export function emptyState() {
   return {
@@ -87,6 +89,7 @@ export function applyEvent(s, ev) {
         concepts: x.concepts || [],
         skills: x.skills || [],
         estimate: x.estimate || 'M',
+        tier: x.tier ?? null, // difficulty 1-3 set by the planner; null means the default for its type
         reason: x.reason || '',
         status: 'todo',
         createdAt: ev.ts,
@@ -95,6 +98,9 @@ export function applyEvent(s, ev) {
         approach: '',
         statusReason: '',
         reopened: 0,
+        claimedBy: null, // { agent, instance, ts }: the agent session that holds this ticket
+        attempts: [], // { ts, agent, instance, outcome, reason, usage, durationMs }
+        failures: 0, // attempts that did not pass; escalation reads this
         notes: [],
         files: {},
         completion: null,
@@ -127,6 +133,8 @@ export function applyEvent(s, ev) {
       t.status = 'in_progress';
       t.startedAt = t.startedAt || ev.ts;
       if (ev.approach) t.approach = ev.approach;
+      // Whoever starts an unclaimed ticket holds it, so their edits and notes find their way back to it.
+      if (ev.instance && !t.claimedBy) t.claimedBy = { agent: ev.agent || ev.instance, instance: ev.instance, ts: ev.ts };
       s.inProgress = s.inProgress.filter((id) => id !== t.id).concat(t.id);
       t.history.push({ ts: ev.ts, kind: 'started', text: ev.approach || '' });
       pushFeed(s, ev, 'started', t.id, `Started ${t.id} “${t.title}”`);
@@ -144,6 +152,7 @@ export function applyEvent(s, ev) {
         t.completedAt = null;
         t.reopened++;
       }
+      if (ev.status === 'cancelled' || ev.status === 'todo') t.claimedBy = null; // back in the pool, or gone
       t.history.push({ ts: ev.ts, kind: ev.status, text: ev.reason || '' });
       const verb = { blocked: 'Blocked', cancelled: 'Cancelled', todo: prev === 'done' ? 'Reopened' : 'Moved back' }[ev.status] || 'Updated';
       pushFeed(s, ev, ev.status, t.id, `${verb} ${t.id}${ev.reason ? ` — ${ev.reason}` : ''}`);
@@ -171,15 +180,81 @@ export function applyEvent(s, ev) {
         if (!t.files[f]) t.files[f] = { path: f, added: 0, removed: 0, touches: 0, snippet: '', lang: langOf(f), declared: true };
       }
       s.inProgress = s.inProgress.filter((id) => id !== t.id);
+      t.claimedBy = null;
       t.history.push({ ts: ev.ts, kind: wasDone ? 'amended' : 'done', text: ev.completion?.summary || '' });
       if (!wasDone) pushFeed(s, ev, 'done', t.id, `Completed ${t.id} “${t.title}”`);
       break;
     }
 
+    // Several agents may append a claim for the same ticket at nearly the same moment.
+    // The log has one order, so the rule is simple and every reader agrees: the first
+    // claim wins, and later claims by other sessions are recorded as lost.
+    case 'ticket.claimed': {
+      if (!t || CLOSED.has(t.status) || !ev.instance) break;
+      const who = { agent: ev.agent || ev.instance, instance: ev.instance };
+      if (t.claimedBy) {
+        if (t.claimedBy.instance !== who.instance) {
+          t.history.push({ ts: ev.ts, kind: 'claim-lost', text: `${who.agent} lost the claim to ${t.claimedBy.agent}` });
+        }
+        break; // re-claiming your own ticket changes nothing
+      }
+      t.claimedBy = { ...who, ts: ev.ts };
+      t.history.push({ ts: ev.ts, kind: 'claimed', text: who.agent });
+      pushFeed(s, ev, 'claimed', t.id, `${who.agent} claimed ${t.id} “${t.title}”`);
+      break;
+    }
+
+    case 'ticket.released': {
+      if (!t || !t.claimedBy) break;
+      // Only the holder can release, unless the event has no instance (a forced release by the user or launcher).
+      if (ev.instance && ev.instance !== t.claimedBy.instance) break;
+      const holder = t.claimedBy.agent;
+      t.claimedBy = null;
+      t.history.push({ ts: ev.ts, kind: 'released', text: ev.reason || '' });
+      pushFeed(s, ev, 'released', t.id, `${holder} released ${t.id}${ev.reason ? ` — ${ev.reason}` : ''}`);
+      break;
+    }
+
+    // One agent's try at a ticket. The runner records one per launched job; agents opened by hand
+    // record a failure when they give up (report_attempt) and a pass when they complete the ticket.
+    case 'ticket.attempt': {
+      if (!t) break;
+      const outcome = ATTEMPT_OUTCOMES.includes(ev.outcome) ? ev.outcome : 'error';
+      const attempt = {
+        ts: ev.ts,
+        agent: ev.agent || ev.instance || '',
+        instance: ev.instance || '',
+        outcome,
+        reason: ev.reason || '',
+        usage: ev.usage || null, // { inputTokens, outputTokens, costUsd }
+        durationMs: Number.isFinite(ev.durationMs) ? ev.durationMs : null,
+      };
+      t.attempts.push(attempt);
+      const label = attempt.agent || 'An agent';
+      if (outcome === 'passed') {
+        t.history.push({ ts: ev.ts, kind: 'attempt-passed', text: label });
+        break;
+      }
+      // A failed try puts the ticket back in the pool, and a rejected review reopens a finished one.
+      t.failures++;
+      t.claimedBy = null;
+      s.inProgress = s.inProgress.filter((id) => id !== t.id);
+      if (t.status === 'done') {
+        t.completedAt = null;
+        t.reopened++;
+      }
+      if (t.status === 'in_progress' || t.status === 'done') t.status = 'todo';
+      t.history.push({ ts: ev.ts, kind: `attempt-${outcome}`, text: `${label}${attempt.reason ? `: ${attempt.reason}` : ''}` });
+      pushFeed(s, ev, outcome, t.id, `${label}'s attempt at ${t.id} ${OUTCOME_VERB[outcome]}${attempt.reason ? ` — ${attempt.reason}` : ''}`);
+      break;
+    }
+
     case 'file.touched': {
-      const activeId = s.inProgress[s.inProgress.length - 1];
-      const bucket = activeId ? s.tickets[activeId].files : s.untracked.files;
-      if (!activeId) s.untracked.edits++;
+      // Most specific first: the ticket the launcher assigned, then the editing agent's own
+      // ticket, then (single-agent boards, older logs) whatever was started last.
+      const target = t || activeTicketFor(s, ev) || activeTicket(s);
+      const bucket = target ? target.files : s.untracked.files;
+      if (!target) s.untracked.edits++;
       const f = bucket[ev.path] || (bucket[ev.path] = { path: ev.path, added: 0, removed: 0, touches: 0, snippet: '', lang: langOf(ev.path) });
       f.added += ev.added || 0;
       f.removed += ev.removed || 0;
@@ -304,12 +379,32 @@ export function activeTicket(s) {
   return id ? s.tickets[id] : null;
 }
 
+/**
+ * The in-progress ticket held by this agent: same session (instance) first, then same agent id.
+ * Most recently started wins within each. Null when the agent holds nothing in progress.
+ * @param {{ agent?: string, instance?: string }} who
+ */
+export function activeTicketFor(s, who = {}) {
+  const held = s.inProgress.map((id) => s.tickets[id]).filter((x) => x?.claimedBy).reverse();
+  if (who.instance) {
+    const mine = held.find((x) => x.claimedBy.instance === who.instance);
+    if (mine) return mine;
+  }
+  if (who.agent) return held.find((x) => x.claimedBy.agent === who.agent) || null;
+  return null;
+}
+
 export function depsDone(s, t) {
   return t.dependsOn.every((d) => !s.tickets[d] || CLOSED.has(s.tickets[d].status));
 }
 
 export function isReady(s, t) {
   return t.status === 'todo' && depsDone(s, t);
+}
+
+/** Ready and not held by any agent: what claim_next and the runner may hand out. */
+export function isClaimable(s, t) {
+  return isReady(s, t) && !t.claimedBy;
 }
 
 /** Which board column a ticket sits in. "ready" vs "backlog" is derived from dependencies. */

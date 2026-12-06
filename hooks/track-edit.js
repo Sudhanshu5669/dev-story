@@ -8,8 +8,10 @@ import path from 'node:path';
 import { activeTicket, buildOrder, isReady, CLOSED } from '../shared/reducer.js';
 import { emit, guard, readHookState, readInput, storeFor, writeHookState } from './lib.js';
 import { measure } from './measure.js';
+import { agentFromEnv } from '../server/identity.js';
 
 const NUDGE_EVERY_MS = 10 * 60_000;
+const CLAUDE_CODE_CLIENT = 'claude-code';
 
 guard(async () => {
   const input = await readInput();
@@ -19,11 +21,16 @@ guard(async () => {
   const file = ti.file_path || ti.notebook_path;
   if (!file) return;
   const abs = path.resolve(input.cwd || store.root, file);
-  const rel = path.relative(store.root, abs).replace(/\\/g, '/');
+  // A launched agent edits inside its worktree (DEVSTORY_WORKTREE). The same file lives at the
+  // same relative path in the main checkout, so record it relative to the worktree's root.
+  const wt = process.env.DEVSTORY_WORKTREE;
+  const base = wt && !path.relative(path.resolve(wt), abs).startsWith('..') ? path.resolve(wt) : store.root;
+  const rel = path.relative(base, abs).replace(/\\/g, '/');
   if (rel.startsWith('.devstory/')) return;
   const outside = rel.startsWith('../') || path.isAbsolute(rel);
 
   const m = measure(input.tool_name, ti, input.tool_response);
+  const launched = agentFromEnv();
   store.append({
     type: 'file.touched',
     path: outside ? abs.replace(/\\/g, '/') : rel,
@@ -33,6 +40,10 @@ guard(async () => {
     created: m.created || undefined,
     snippet: m.snippet,
     session: input.session_id,
+    // The launcher's agent and ticket when it started this session. Otherwise this is a hand-opened
+    // Claude Code session (only Claude Code runs these hooks), which names itself claude-code over MCP.
+    agent: launched.agent || CLAUDE_CODE_CLIENT,
+    ticketId: launched.ticketId,
   });
 
   // Nudge only while a plan is in flight and nothing is in progress.

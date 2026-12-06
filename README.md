@@ -109,6 +109,9 @@ Without hooks, file edits aren't captured automatically; the agent lists them in
 | `update_ticket` | Re-scope, re-link, block, cancel, reopen |
 | `status` | Where things stand (use after compaction); one ticket in full |
 | `open_board` | Open the board in the browser |
+| `claim_next` | Several agents on one board: take the best ready ticket for this agent's tier, without clashing with the others |
+| `release_ticket` | Give a claimed ticket back to the pool |
+| `report_attempt` | Say honestly that an attempt failed, with the reason; the ticket escalates to a stronger agent |
 
 ## CLI
 
@@ -119,32 +122,99 @@ devstory ui [dir]            start/attach the hub and open the board
 devstory demo [--live]       seed the sample project
 devstory status [dir] [id]   print the board for a project
 devstory export [dir] [out]  write the build story as Markdown
+devstory agents [init]       list agent profiles, or write a starter ~/.devstory/agents.json
+devstory run [dir]           hand ready tickets to agents in worktrees (--dry-run, --review, --max-parallel N, --timeout MIN, --max-attempts N)
+devstory scores [dir]        how each agent has done: passes, failures, tokens, cost
 devstory mcp                 run the MCP server on stdio
 ```
+
+## Multiple agents
+
+devstory can share one board between several coding agents (Claude Code, Codex, Gemini CLI,
+Antigravity) and hand each ticket to the cheapest agent that is strong enough for it.
+
+**1. Describe your agents** in `~/.devstory/agents.json`. `devstory agents init` writes a starter
+for the CLIs it finds on your PATH; `devstory agents` checks it.
+
+```json
+{
+  "agents": [
+    { "id": "opus",  "cli": "claude", "model": "claude-opus-5-5", "tier": 3 },
+    { "id": "codex", "cli": "codex",  "tier": 2, "parallel": 2,
+      "cost": { "inputPerMTok": 1.25, "outputPerMTok": 10 } },
+    { "id": "flash", "cli": "gemini", "tier": 1, "cost": "subscription" }
+  ]
+}
+```
+
+- **tier**: how hard a ticket you trust it with. 1 light (tests, docs, chores), 2 standard
+  (features, fixes), 3 strong (foundations, contracts, integration). Plans give each ticket a tier.
+- **cost**: dollars per million input and output tokens, or `"subscription"`. Claude reports its own
+  cost, so it can be left out there. It's used to prefer cheaper agents and for the scoreboard.
+- **parallel**: how many tickets that agent may work on at once (default 1). When a cheap agent is
+  busy, the next ticket goes to a free stronger one, so this is also a cost setting.
+- **clients**: names the agent reports over MCP, so hand-opened sessions are recognised.
+
+**2a. Open agents yourself.** Start several sessions in the project. Each one calls `claim_next`
+and gets the hardest ready ticket its tier allows; two sessions never get the same ticket.
+
+**2b. Or let devstory launch them.** `devstory run` hands out every ready ticket:
+
+```
+devstory run --dry-run          # who would get each ready ticket, and why; changes nothing
+devstory run --max-parallel 2   # run them
+devstory run --review           # plus a review by an agent from a different vendor before each merge
+```
+
+Each ticket runs in its own git worktree (under `~/.devstory/worktrees`) on a `devstory/<ticket>`
+branch, and is merged back with `--no-ff`, one merge at a time. On a merge conflict the ticket is
+blocked and its branch kept for you. A failed attempt sends the ticket back with its reason, and
+every two failures raise the tier it needs, so it escalates to a stronger agent. After
+`--max-attempts` (default 6) it's blocked for a human. Ctrl-C stops every agent.
+
+**Safety.** Launched agents run without a shell, in their worktree, in safe mode: Claude with
+`--permission-mode acceptEdits` and an allowlist of commands, Codex in its `workspace-write`
+sandbox, Gemini with `--approval-mode auto_edit`. Set `"skipApprovals": true` on a profile only if
+you run agents somewhere disposable. Every attempt costs real money or quota: start with `--dry-run`
+and `--max-parallel 1`.
+
+**3. See how they did.** The board's **Scores** tab and `devstory scores` show each agent's passes,
+first-try rate, failures, rejections, tokens and cost per passed ticket. Once an agent has 5
+attempts on a kind of ticket, routing uses that record to choose between agents on the same tier.
+
+Gemini CLI and agy support is built from their documentation and hasn't been run against the real
+CLIs yet. agy is marked experimental (reports of it hanging without a terminal), so it gets a short
+timeout.
+
 
 ## Where things live
 
 - `<project>/.devstory/events.jsonl` is the append-only log, the source of truth. It's worth committing:
   the story travels with the repo. `STORY.md` sits next to it.
-- `~/.devstory/` holds hub state (`hub.json`, `hub.log`), the list of known projects, and `learner.json` (your levels from earlier projects, offered as suggestions to confirm).
+- `~/.devstory/` holds hub state (`hub.json`, `hub.log`), the list of known projects, `learner.json` (your levels from earlier projects, offered as suggestions to confirm),
+  `agents.json` (your agent profiles) and `worktrees/`, where `devstory run` puts each launched ticket.
 - The hub is a single background process shared by all sessions, bound to `127.0.0.1` only. It refuses
   requests addressed to any other host name, and it exits after 30 idle minutes with no open boards.
 
 Environment variables: `DEVSTORY_PORT` (default 4747), `DEVSTORY_AUTO_OPEN=0` (don't open the browser when
-a plan is created), `DEVSTORY_NO_HUB=1` (no UI, tracking only), `DEVSTORY_HOME`, `DEVSTORY_ROOT`.
+a plan is created), `DEVSTORY_NO_HUB=1` (no UI, tracking only), `DEVSTORY_HOME`, `DEVSTORY_ROOT`. `devstory run` also sets
+`DEVSTORY_AGENT`, `DEVSTORY_TICKET` and `DEVSTORY_WORKTREE` for the agents it launches; set `DEVSTORY_AGENT`
+yourself to name a hand-opened session.
 
 ## Layout
 
 ```
 .claude-plugin/   plugin + local marketplace manifests
-bin/devstory.js   CLI entry (mcp, hub, ui, demo, status, export)
-server/           MCP protocol, tools, plan review (lint), event store, hub (HTTP + SSE), agent setup
-shared/           reducer, dependency graph, pacing, story builder: used by server, hooks AND browser
+bin/devstory.js   CLI entry (mcp, hub, ui, demo, status, export, agents, run, scores)
+server/           MCP protocol, tools, plan review (lint), event store, hub (HTTP + SSE), agent setup,
+                  agent profiles, CLI adapters, launcher, worktrees, the run loop and review
+shared/           reducer, dependency graph, pacing, story builder, tiers, routing, scoreboard: used by server, hooks AND browser
 hooks/            Claude Code hooks: edit tracking, session-start context
 skills/devstory/  the workflow (research, levels, planning, lessons); also what `devstory init` writes for other agents
 ui/               the board, no build step (vanilla ES modules)
 demo/             sample project
 test/             node --test suites
+test-fixtures/    fake agent CLIs and recorded CLI output (outside test/ so node --test doesn't run them)
 ```
 
 ## Development

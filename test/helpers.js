@@ -12,10 +12,11 @@ export function tmpDir(name = 'devstory-test-') {
 }
 
 /** Spawn the MCP server against a temp project and talk JSON-RPC to it. */
-export function mcpClient(projectDir, home) {
+export function mcpClient(projectDir, home, extraEnv = {}) {
+  const { DEVSTORY_AGENT, DEVSTORY_TICKET, ...baseEnv } = process.env; // tests choose their own identity
   const child = spawn(process.execPath, [BIN, 'mcp'], {
     cwd: projectDir,
-    env: { ...process.env, DEVSTORY_ROOT: projectDir, CLAUDE_PROJECT_DIR: projectDir, DEVSTORY_HOME: home, DEVSTORY_NO_HUB: '1', DEVSTORY_AUTO_OPEN: '0' },
+    env: { ...baseEnv, DEVSTORY_ROOT: projectDir, CLAUDE_PROJECT_DIR: projectDir, DEVSTORY_HOME: home, DEVSTORY_NO_HUB: '1', DEVSTORY_AUTO_OPEN: '0', ...extraEnv },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let buf = '';
@@ -51,6 +52,8 @@ export function mcpClient(projectDir, home) {
   };
   const close = () =>
     new Promise((resolve) => {
+      // If the server already died (e.g. it crashed on startup), 'exit' has fired and won't fire again.
+      if (child.exitCode !== null || child.signalCode !== null) return resolve(child.exitCode);
       child.once('exit', resolve);
       child.stdin.end();
     });

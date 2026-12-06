@@ -5,6 +5,7 @@ import { createTools } from './tools.js';
 import { Store } from './store.js';
 import { HubLink } from './hub-client.js';
 import { VERSION, resolveRoot } from './paths.js';
+import { resolveAgent } from './identity.js';
 
 export const INSTRUCTIONS = `devstory turns your work into a course the user can learn from. Every multi-step task becomes tickets on a live board the user watches, and every finished ticket becomes a lesson in a step-by-step build story, paced to the user's skill level.
 
@@ -69,8 +70,17 @@ export function runMcpServer() {
   const start = process.env.DEVSTORY_ROOT || process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const store = new Store(resolveRoot(start));
   const hub = new HubLink(store, { disabled: process.env.DEVSTORY_NO_HUB === '1' });
-  const ctx = { store, hub, autoOpen: process.env.DEVSTORY_AUTO_OPEN !== '0', opened: new Set() };
+  const ctx = { store, hub, autoOpen: process.env.DEVSTORY_AUTO_OPEN !== '0', opened: new Set(), agent: resolveAgent() };
 
   hub.warmup();
-  serveStdio({ name: 'devstory', version: VERSION, instructions: INSTRUCTIONS, tools: createTools(ctx), prompts: PROMPTS });
+  serveStdio({
+    name: 'devstory',
+    version: VERSION,
+    instructions: INSTRUCTIONS,
+    tools: createTools(ctx),
+    prompts: PROMPTS,
+    onInitialize: (params) => {
+      ctx.agent = resolveAgent({ clientInfo: params?.clientInfo });
+    },
+  });
 }

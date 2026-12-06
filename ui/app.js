@@ -5,19 +5,21 @@
 import { reduce, progress, activeTicket, buildOrder, columnOf } from '/shared/reducer.js';
 import { esc, clock, ICON, reducedMotion } from './lib.js';
 import { orb, orbLabel } from './orb.js';
-import { renderBoard } from './views/board.js';
+import { renderBoard, isMultiAgent } from './views/board.js';
 import { renderStory } from './views/story.js';
 import { renderMap } from './views/map.js';
 import { renderActivity } from './views/activity.js';
+import { renderScores } from './views/scores.js';
 import { renderCard } from './views/card.js';
 import { renderHome } from './views/home.js';
 
-const VIEWS = ['board', 'story', 'map', 'activity'];
-const VIEW_LABEL = { board: 'Board', story: 'Story', map: 'Map', activity: 'Activity' };
+const VIEWS = ['board', 'story', 'map', 'activity', 'scores'];
+const VIEW_LABEL = { board: 'Board', story: 'Story', map: 'Map', activity: 'Activity', scores: 'Scores' };
 
 export const app = {
   route: { projectId: undefined, view: '' },
   projects: [],
+  agents: [], // profiles from ~/.devstory/agents.json, for scoreboard tiers and prices
   events: [],
   missing: false,
   replay: false, // replay bar open
@@ -98,6 +100,19 @@ async function loadProjects() {
   }
 }
 
+/** Agent profiles (tiers, prices) for the scoreboard. Loaded once; the view re-renders when they arrive. */
+let agentsRequest = null;
+function loadAgents() {
+  agentsRequest ||= fetch('/api/agents')
+    .then((r) => r.json())
+    .then((d) => {
+      app.agents = d.profiles || [];
+      if (app.route.view === 'scores') renderMain();
+    })
+    .catch(() => {});
+  return agentsRequest;
+}
+
 async function openProject(id) {
   source?.close();
   source = null;
@@ -107,6 +122,7 @@ async function openProject(id) {
   app.hints.clear();
   if (!id) return loadProjects();
   loadProjects().then(renderTop);
+  loadAgents();
   const res = await fetch(`/api/projects/${id}/events`).catch(() => null);
   if (!res || !res.ok) {
     app.missing = true;
@@ -279,7 +295,7 @@ function renderTop() {
         </div>
       </details>
       <nav class="tabs" aria-label="Views">
-        ${VIEWS.map((v) => `<a href="/p/${projectId}${v === 'board' ? '' : `/${v}`}" data-nav ${v === view ? 'aria-current="page"' : ''}>${VIEW_LABEL[v]}</a>`).join('')}
+        ${VIEWS.filter((v) => v !== 'scores' || v === view || (s && isMultiAgent(s))).map((v) => `<a href="/p/${projectId}${v === 'board' ? '' : `/${v}`}" data-nav ${v === view ? 'aria-current="page"' : ''}>${VIEW_LABEL[v]}</a>`).join('')}
       </nav>
       <div class="top-right">
         ${p && p.total ? `<span class="done-count" title="${orbLabel(steps)}">${p.done} of ${p.total - p.cancelled} done</span>` : ''}
@@ -305,6 +321,7 @@ function renderMain() {
   if (view === 'story') renderStory(els.main, c);
   else if (view === 'map') renderMap(els.main, c);
   else if (view === 'activity') renderActivity(els.main, c);
+  else if (view === 'scores') renderScores(els.main, c);
   else renderBoard(els.main, c);
 }
 
