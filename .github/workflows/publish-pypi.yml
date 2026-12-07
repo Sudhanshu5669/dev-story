@@ -1,0 +1,60 @@
+# Publishes the PyPI package when a version tag is pushed. npm is still published by hand.
+# "Run workflow" on the Actions tab builds and tests without publishing.
+# PyPI trusts this file by name (Trusted Publishing), so renaming it or the environment breaks uploads.
+name: Publish to PyPI
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check that the tag matches package.json
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - name: Test the app
+        # The worktree tests merge commits, and a fresh runner has no git identity.
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          node --test
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+          twine check --strict dist/*
+      - name: Test the installed package
+        run: |
+          pip install dist/*.whl
+          python -m unittest discover -s python/tests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

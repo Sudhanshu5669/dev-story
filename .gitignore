@@ -8,3 +8,7 @@ Thumbs.db
 # launch video: build output and the licensed soundtrack (NCS terms do not allow re-hosting it)
 video/out/
 video/public/*.mp3
+
+# Python build and cache output
+__pycache__/
+dist/

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+devstory is now on PyPI as well as npm.
+
+### Added
+
+- **`pip install devstory`**, `pipx` and `uvx devstory`. The package is the same JavaScript with a small
+  Python launcher, so Node 18.17+ is still required.
+
+### Changed
+
+- `devstory setup` run through `uvx` or `pipx run` writes that runner into the agent's config, not a
+  path inside its cache.
+
 ## 0.4.0
 
 The board shows who built each ticket and what it cost, and can start and stop a multi-agent run.

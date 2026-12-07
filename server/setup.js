@@ -9,9 +9,17 @@ import path from 'node:path';
 import { PKG_NAME, PKG_ROOT } from './paths.js';
 
 const BIN = path.join(PKG_ROOT, 'bin', 'devstory.js').replace(/\\/g, '/');
-// Under npx the package sits in a cache npm may clear, so point agent configs at npx, not that path.
-const VIA_NPX = /[\\/]_npx[\\/]/.test(PKG_ROOT);
-const SERVER = VIA_NPX ? { command: 'npx', args: ['-y', PKG_NAME, 'mcp'] } : { command: 'node', args: [BIN, 'mcp'] };
+// npx, uvx and pipx run from caches that may be cleared, so agent configs launch through the same
+// runner instead of pointing into the cache.
+export function serverCommand(pkgRoot) {
+  const at = pkgRoot.replace(/\\/g, '/');
+  if (at.includes('/_npx/')) return { command: 'npx', args: ['-y', PKG_NAME, 'mcp'] };
+  // The PyPI package is called plain "devstory".
+  if (/\/(archive|environments|builds)-v\d+\//.test(at)) return { command: 'uvx', args: ['devstory', 'mcp'] };
+  if (/\/pipx\w*\/(pipx\/)?\.cache\//i.test(at)) return { command: 'pipx', args: ['run', 'devstory', 'mcp'] };
+  return { command: 'node', args: [BIN, 'mcp'] };
+}
+const SERVER = serverCommand(PKG_ROOT);
 const SERVER_CLI = [SERVER.command, ...SERVER.args.map((a) => (a === BIN ? `"${a}"` : a))].join(' ');
 const START = '<!-- devstory:start -->';
 const END = '<!-- devstory:end -->';

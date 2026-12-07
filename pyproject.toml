@@ -1,0 +1,56 @@
+# The PyPI build of devstory: the same JavaScript as the npm package, plus the launcher in python/.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "devstory"
+dynamic = ["version"]
+description = "A planning and learning layer for coding agents: work becomes tickets on a live board, and the tickets become the story of how the project was built."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Sudhanshu5669" }]
+requires-python = ">=3.8"
+keywords = ["mcp", "claude-code", "agents", "planning", "learning", "kanban"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Homepage = "https://github.com/Sudhanshu5669/dev-story"
+Issues = "https://github.com/Sudhanshu5669/dev-story/issues"
+Changelog = "https://github.com/Sudhanshu5669/dev-story/blob/main/CHANGELOG.md"
+
+[project.scripts]
+devstory = "devstory.cli:main"
+
+# package.json holds the one version number.
+[tool.hatch.version]
+path = "package.json"
+pattern = '"version":\s*"(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  ".claude-plugin", "bin", "commands", "demo", "hooks", "python/devstory", "server", "shared",
+  "skills", "ui", "CHANGELOG.md", "package.json",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["python/devstory"]
+
+# The app keeps its repo layout under devstory/app. Keep this list in step with "files" in package.json.
+[tool.hatch.build.targets.wheel.force-include]
+".claude-plugin" = "devstory/app/.claude-plugin"
+"bin" = "devstory/app/bin"
+"commands" = "devstory/app/commands"
+"demo" = "devstory/app/demo"
+"hooks" = "devstory/app/hooks"
+"server" = "devstory/app/server"
+"shared" = "devstory/app/shared"
+"skills" = "devstory/app/skills"
+"ui" = "devstory/app/ui"
+"CHANGELOG.md" = "devstory/app/CHANGELOG.md"
+"package.json" = "devstory/app/package.json"

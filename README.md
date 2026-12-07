@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.Sudhanshu5669/devstory -->
 <h1 align="center">devstory</h1>
 
 <p align="center">
@@ -8,13 +9,14 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@sudhanshu5669/devstory"><img alt="npm" src="https://img.shields.io/npm/v/@sudhanshu5669/devstory"></a>
-  <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/Sudhanshu5669/dev-story/blob/main/LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://pypi.org/project/devstory/"><img alt="PyPI" src="https://img.shields.io/pypi/v/devstory"></a>
   <img alt="node 18.17+" src="https://img.shields.io/badge/node-%3E%3D18.17-brightgreen">
   <img alt="dependencies: 0" src="https://img.shields.io/badge/dependencies-0-brightgreen">
 </p>
 
 <p align="center">
-  <img src="docs/hero.gif" width="900" alt="Claude, Codex and Gemini share one devstory board: tickets go to the cheapest agent strong enough, a failing ticket escalates, another vendor reviews before merging, and every card shows who built it and what it cost">
+  <img src="https://raw.githubusercontent.com/Sudhanshu5669/dev-story/main/docs/hero.gif" width="900" alt="Claude, Codex and Gemini share one devstory board: tickets go to the cheapest agent strong enough, a failing ticket escalates, another vendor reviews before merging, and every card shows who built it and what it cost">
 </p>
 
 <p align="center">
@@ -22,7 +24,7 @@
   <a href="#install">Install</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#many-agents-one-board">Many agents</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/Sudhanshu5669/dev-story/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
 ```bash
@@ -47,6 +49,15 @@ npx @sudhanshu5669/devstory demo          # the same project, written instantly
 
 Requires Node 18.17+. No dependencies. To keep the `devstory` command around, install it globally:
 `npm install -g @sudhanshu5669/devstory`.
+
+**Prefer Python tooling?** The same devstory is on PyPI. It still runs on Node, so Node 18.17+ has to be installed.
+
+```bash
+uvx devstory demo --live      # or: pipx run devstory demo --live
+pip install devstory          # keeps the devstory command (also: uv tool install, pipx install)
+```
+
+Wherever this README says `npx @sudhanshu5669/devstory`, you can use `uvx devstory` instead.
 
 ## Install
 
@@ -165,7 +176,7 @@ devstory can share one board between several coding agents (Claude Code, Codex, 
 Antigravity) and hand each ticket to the cheapest agent that is strong enough for it. Start a run from the
 board, watch who holds each ticket and what it cost, and stop it any time.
 
-![The devstory board with codex, claude and gemini filters, cost chips on the cards, and the Run panel previewing who would get each ticket](docs/board.png)
+![The devstory board with codex, claude and gemini filters, cost chips on the cards, and the Run panel previewing who would get each ticket](https://raw.githubusercontent.com/Sudhanshu5669/dev-story/main/docs/board.png)
 
 **1. Describe your agents** in `~/.devstory/agents.json`. `devstory agents init` writes a starter
 for the CLIs it finds on your PATH; `devstory agents` checks it.
@@ -333,8 +344,8 @@ claude --plugin-dir .    # try the plugin in Claude Code without installing
 
 </details>
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [CHANGELOG.md](https://github.com/Sudhanshu5669/dev-story/blob/main/CHANGELOG.md) for release notes.
 
 ## License
 
-MIT © [Sudhanshu5669](https://github.com/Sudhanshu5669). See [LICENSE](LICENSE).
+MIT © [Sudhanshu5669](https://github.com/Sudhanshu5669). See [LICENSE](https://github.com/Sudhanshu5669/dev-story/blob/main/LICENSE).
