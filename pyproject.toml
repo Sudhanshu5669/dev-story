@@ -34,7 +34,7 @@ pattern = '"version":\s*"(?P<version>[^"]+)"'
 
 [tool.hatch.build.targets.sdist]
 only-include = [
-  ".claude-plugin", "bin", "commands", "demo", "hooks", "python/devstory", "server", "shared",
+  ".claude-plugin", "cli", "commands", "compat/devstory.js", "demo", "hooks", "python/devstory", "server", "shared",
   "skills", "ui", "CHANGELOG.md", "package.json",
 ]
 
@@ -44,7 +44,8 @@ packages = ["python/devstory"]
 # The app keeps its repo layout under devstory/app. Keep this list in step with "files" in package.json.
 [tool.hatch.build.targets.wheel.force-include]
 ".claude-plugin" = "devstory/app/.claude-plugin"
-"bin" = "devstory/app/bin"
+"cli" = "devstory/app/cli"
+"compat/devstory.js" = "devstory/app/bin/devstory.js"
 "commands" = "devstory/app/commands"
 "demo" = "devstory/app/demo"
 "hooks" = "devstory/app/hooks"

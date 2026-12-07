@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PKG_NAME, PKG_ROOT } from './paths.js';
 
-const BIN = path.join(PKG_ROOT, 'bin', 'devstory.js').replace(/\\/g, '/');
+const BIN = path.join(PKG_ROOT, 'cli', 'devstory.js').replace(/\\/g, '/');
 // npx, uvx and pipx run from caches that may be cleared, so agent configs launch through the same
 // runner instead of pointing into the cache.
 export function serverCommand(pkgRoot) {

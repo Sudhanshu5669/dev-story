@@ -1,6 +1,6 @@
 {
   "name": "devstory",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Researches the design, asks your level in each technology, plans the work as tickets on a live board, and turns each ticket into a lesson paced to you.",
   "author": {
     "name": "Sudhanshu5669",
@@ -20,7 +20,7 @@
     "devstory": {
       "command": "node",
       "args": [
-        "${CLAUDE_PLUGIN_ROOT}/bin/devstory.js",
+        "${CLAUDE_PLUGIN_ROOT}/cli/devstory.js",
         "mcp"
       ]
     }

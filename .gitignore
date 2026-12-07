@@ -11,4 +11,6 @@ video/public/*.mp3
 
 # Python build and cache output
 __pycache__/
+# written only while npm packs (compat/bin.js)
+/bin/
 dist/

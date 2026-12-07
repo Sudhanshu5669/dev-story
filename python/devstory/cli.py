@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 # The wheel puts the JavaScript app beside this file (see pyproject.toml).
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app", "bin", "devstory.js")
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app", "cli", "devstory.js")
 MIN_NODE = (18, 17)  # keep in step with "engines" in package.json
 
 

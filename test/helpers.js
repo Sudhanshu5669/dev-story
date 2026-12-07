@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const BIN = path.join(ROOT, 'bin', 'devstory.js');
+export const BIN = path.join(ROOT, 'cli', 'devstory.js');
 
 export function tmpDir(name = 'devstory-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), name));

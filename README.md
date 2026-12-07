@@ -323,7 +323,7 @@ yourself to name a hand-opened session.
 
 ```
 .claude-plugin/   plugin + local marketplace manifests
-bin/devstory.js   CLI entry (mcp, hub, ui, demo, status, export, agents, run, scores)
+cli/devstory.js   CLI entry (mcp, hub, ui, demo, status, export, agents, run, scores)
 server/           MCP protocol, tools, plan review (lint), event store, hub (HTTP + SSE), agent setup,
                   agent profiles, CLI adapters, launcher, worktrees, the run loop and review
 shared/           reducer, dependency graph, pacing, story builder, tiers, routing, scoreboard: used by server, hooks AND browser

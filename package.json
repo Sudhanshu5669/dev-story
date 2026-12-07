@@ -1,12 +1,13 @@
 {
   "name": "@sudhanshu5669/devstory",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "mcpName": "io.github.Sudhanshu5669/devstory",
   "description": "A planning and learning layer for coding agents: work becomes tickets on a live board, and the tickets become the story of how the project was built.",
   "type": "module",
   "files": [
     ".claude-plugin/",
     "bin/",
+    "cli/",
     "commands/",
     "demo/",
     "hooks/",
@@ -20,16 +21,18 @@
     "access": "public"
   },
   "bin": {
-    "devstory": "bin/devstory.js"
+    "devstory": "cli/devstory.js"
   },
   "engines": {
     "node": ">=18.17"
   },
   "scripts": {
     "test": "node --test",
-    "ui": "node bin/devstory.js ui",
-    "demo": "node bin/devstory.js demo",
-    "demo:live": "node bin/devstory.js demo --live"
+    "prepack": "node compat/bin.js add",
+    "postpack": "node compat/bin.js remove",
+    "ui": "node cli/devstory.js ui",
+    "demo": "node cli/devstory.js demo",
+    "demo:live": "node cli/devstory.js demo --live"
   },
   "keywords": [
     "mcp",

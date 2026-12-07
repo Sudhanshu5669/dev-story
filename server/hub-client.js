@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DEFAULT_PORT, PKG_ROOT, VERSION, boardUrl, ensureHome, home, readHubInfo } from './paths.js';
 
-const HUB_MAIN = path.join(PKG_ROOT, 'bin', 'devstory.js');
+const HUB_MAIN = path.join(PKG_ROOT, 'cli', 'devstory.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function health(port, timeoutMs = 800) {

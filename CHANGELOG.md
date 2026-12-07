@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+### Changed
+
+- The CLI moved from `bin/` to `cli/`, because claude.ai won't install a plugin that has a `bin/`
+  folder. The npm and PyPI packages keep `bin/devstory.js`, so existing agent configs still work.
+- The Claude Code plugin no longer puts a `devstory` command on Claude's shell path. If you point an
+  agent at a git checkout, change `bin/devstory.js` to `cli/devstory.js` in its config.
+
 ## 0.5.0
 
 devstory is now on PyPI as well as npm.
